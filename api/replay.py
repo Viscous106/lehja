@@ -95,7 +95,8 @@ async def play_script(script: Script, send: Send, speed: float = 1.0, start_id: 
         await pause(delay_ms)
         await send({"t": "tone", "id": cid, **tone})
 
-    await send({"t": "demo", "event": "start", "label": script.label})
+    scenes = sum(1 for it in script.items if it["type"] == "scene")
+    await send({"t": "demo", "event": "start", "label": script.label, "scenes": scenes})
     try:
         for item in script.items:
             await pause(item.get("gap_ms", 600))

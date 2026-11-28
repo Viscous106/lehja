@@ -1,6 +1,8 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { motion } from "motion/react";
 import { SIZE_STEPS, type Prefs, type SizeStep } from "../lib/prefs";
 import type { ReplyTone } from "../lib/types";
+import { EASE, SNAP, SOFT } from "../lib/motion";
 import { IconClose, IconSpeak } from "./Icons";
 
 const SAID = { warm: "said warmly", neutral: "said plainly", urgent: "said urgently" } as const;
@@ -16,47 +18,93 @@ function useEscape(onClose: () => void) {
 interface FlipProps {
   text: string;
   tone: ReplyTone;
+  layoutKey: string;
   note?: string;
   onReadAloud: () => void;
   onClose: () => void;
 }
 
-/** The reply, huge and plain, for the hearing person to read. */
-export function FlipScreen({ text, tone, note, onReadAloud, onClose }: FlipProps) {
+/** The reply, huge and plain, for the hearing person to read.
+ * "Turn for them" spins it round for someone across the table. */
+export function FlipScreen({ text, tone, layoutKey, note, onReadAloud, onClose }: FlipProps) {
   const close = useRef<HTMLButtonElement>(null);
+  const [turned, setTurned] = useState(false);
   useEscape(onClose);
   useEffect(() => close.current?.focus(), []);
   return (
-    <div className="flip" role="dialog" aria-modal="true" aria-label="Reply shown big">
-      <p className="flip-tone">{SAID[tone]}</p>
-      <p className="flip-text">{text}</p>
-      {note && <p className="flip-note">{note}</p>}
-      <div className="flip-actions">
-        <button type="button" className="btn-quiet big" onClick={onReadAloud}>
-          <IconSpeak />
-          <span>Read aloud</span>
-        </button>
-        <button type="button" className="btn-primary big" ref={close} onClick={onClose}>
-          Close
-        </button>
-      </div>
-    </div>
+    <motion.div
+      className="flip-wrap"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.2 }}
+    >
+      <motion.div
+        className="flip"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Reply shown big"
+        layoutId={`said-${layoutKey}`}
+        transition={{ duration: 0.38, ease: EASE }}
+      >
+        <p className="flip-tone">{SAID[tone]}</p>
+        <motion.p className="flip-text" animate={{ rotate: turned ? 180 : 0 }} transition={SOFT}>
+          {text}
+        </motion.p>
+        {note && <p className="flip-note">{note}</p>}
+        <div className="flip-actions">
+          <button type="button" className="btn-quiet big" onClick={onReadAloud}>
+            <IconSpeak />
+            <span>Read aloud</span>
+          </button>
+          <button type="button" className="btn-quiet big" onClick={() => setTurned((t) => !t)} aria-pressed={turned}>
+            <span>Turn for them</span>
+          </button>
+          <button type="button" className="btn-primary big" ref={close} onClick={onClose}>
+            Close
+          </button>
+        </div>
+      </motion.div>
+    </motion.div>
   );
 }
 
 interface SettingsProps {
   prefs: Prefs;
+  wide: boolean;
   set: (p: Partial<Prefs>) => void;
   onClose: () => void;
 }
 
-export function SettingsSheet({ prefs, set, onClose }: SettingsProps) {
+export function SettingsSheet({ prefs, wide, set, onClose }: SettingsProps) {
   const first = useRef<HTMLButtonElement>(null);
   useEscape(onClose);
   useEffect(() => first.current?.focus(), []);
+  const motionProps = wide
+    ? { initial: { x: "100%" }, animate: { x: 0 }, exit: { x: "100%" } }
+    : {
+        initial: { y: "100%" },
+        animate: { y: 0 },
+        exit: { y: "100%" },
+        drag: "y" as const,
+        dragConstraints: { top: 0, bottom: 0 },
+        dragElastic: { top: 0, bottom: 0.6 },
+        onDragEnd: (_: unknown, info: { offset: { y: number }; velocity: { y: number } }) => {
+          if (info.offset.y > 110 || info.velocity.y > 600) onClose();
+        },
+      };
   return (
-    <div className="scrim" onClick={onClose}>
-      <aside className="sheet" role="dialog" aria-modal="true" aria-labelledby="set-title" onClick={(e) => e.stopPropagation()}>
+    <motion.div className="scrim" onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
+      <motion.aside
+        className="sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="set-title"
+        onClick={(e) => e.stopPropagation()}
+        transition={SOFT}
+        {...motionProps}
+      >
+        {!wide && <span className="grabber" aria-hidden="true" />}
         <header className="sheet-head">
           <h2 id="set-title">Settings</h2>
           <button type="button" className="icon-btn" ref={first} onClick={onClose} aria-label="Close settings">
@@ -77,9 +125,14 @@ export function SettingsSheet({ prefs, set, onClose }: SettingsProps) {
               onChange={(e) => set({ size: Number(e.target.value) as SizeStep })}
               aria-valuetext={`${SIZE_STEPS[prefs.size]} pixels`}
             />
-            <span className="size-preview" lang="hi" style={{ fontSize: `${SIZE_STEPS[prefs.size] / 16}rem` }}>
+            <motion.span
+              className="size-preview"
+              lang="hi"
+              animate={{ fontSize: `${SIZE_STEPS[prefs.size] / 16}rem` }}
+              transition={SNAP}
+            >
               खाना खा ले, phone रख दे
-            </span>
+            </motion.span>
           </label>
         </div>
 
@@ -87,18 +140,29 @@ export function SettingsSheet({ prefs, set, onClose }: SettingsProps) {
           <Switch label="Tone tags" hint="Turn off for plain captions" on={prefs.tone} flip={() => set({ tone: !prefs.tone })} />
           <Switch label="Always show the reason" hint="Otherwise tap a tag to see why" on={prefs.reasons} flip={() => set({ reasons: !prefs.reasons })} />
           <Switch label="Emoji on tags" on={prefs.emoji} flip={() => set({ emoji: !prefs.emoji })} />
+          <Switch label="Calm motion" hint="Turns off glow, orb and movement" on={prefs.calm} flip={() => set({ calm: !prefs.calm })} />
         </div>
 
         <div className="group">
           <div className="group-row">
             <span className="row-label">Appearance</span>
             <div className="seg small" role="radiogroup" aria-label="Appearance">
-              <button type="button" role="radio" aria-checked={!prefs.dark} className={!prefs.dark ? "is-on" : ""} onClick={() => set({ dark: false })}>
-                Light
-              </button>
-              <button type="button" role="radio" aria-checked={prefs.dark} className={prefs.dark ? "is-on" : ""} onClick={() => set({ dark: true })}>
-                Dark
-              </button>
+              {[
+                { id: false, label: "Light" },
+                { id: true, label: "Dark" },
+              ].map((o) => (
+                <button
+                  key={o.label}
+                  type="button"
+                  role="radio"
+                  aria-checked={prefs.dark === o.id}
+                  className={`seg-btn ${prefs.dark === o.id ? "is-on" : ""}`}
+                  onClick={() => set({ dark: o.id })}
+                >
+                  {prefs.dark === o.id && <motion.span className="seg-pill" layoutId="theme-pill" transition={SNAP} />}
+                  <span className="seg-label">{o.label}</span>
+                </button>
+              ))}
             </div>
           </div>
         </div>
@@ -106,8 +170,8 @@ export function SettingsSheet({ prefs, set, onClose }: SettingsProps) {
         <p className="sheet-note">
           Lehja never saves audio or captions. While listening, speech goes to Sarvam for captions and to Google Gemini for tone.
         </p>
-      </aside>
-    </div>
+      </motion.aside>
+    </motion.div>
   );
 }
 
@@ -119,7 +183,7 @@ function Switch({ label, hint, on, flip }: { label: string; hint?: string; on: b
         {hint && <span className="row-hint">{hint}</span>}
       </span>
       <span className={`track ${on ? "is-on" : ""}`} aria-hidden="true">
-        <span className="thumb" />
+        <motion.span className="thumb" layout transition={SNAP} />
       </span>
     </button>
   );

@@ -10,9 +10,10 @@ export interface Prefs {
   emoji: boolean;
   dark: boolean;
   reasons: boolean;
+  calm: boolean;
 }
 
-const DEFAULTS: Prefs = { size: 1, tone: true, emoji: false, dark: false, reasons: false };
+const DEFAULTS: Prefs = { size: 1, tone: true, emoji: false, dark: false, reasons: false, calm: false };
 const KEY = "lehja.prefs.v2";
 
 function read(): Prefs {
