@@ -1,25 +1,33 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Composer } from "./components/Composer";
 import { Conversation } from "./components/Conversation";
+import { IconPlay, IconSettings, IconStop } from "./components/Icons";
 import { FlipScreen, SettingsSheet } from "./components/Overlays";
-import { ReplyBar } from "./components/ReplyBar";
+import { usePrefs, useMedia } from "./lib/prefs";
 import { LehjaSocket, apiBase, type SocketState } from "./lib/socket";
-import { usePrefs } from "./lib/prefs";
 import type { Item, ReplyTone, ServerMsg, StatusMsg } from "./lib/types";
 
 const REPLY_VOICE = { warm: "a warm", neutral: "a plain", urgent: "an urgent" } as const;
+// Server errors that mean the mic is not (or no longer) streaming.
+const MIC_STOPPERS = new Set(["key_not_set", "stt_not_ready", "busy", "rate_limited"]);
+
+type Flip = { text: string; tone: ReplyTone; note?: string };
 
 export default function App() {
   const [prefs, setPrefs] = usePrefs();
+  const wide = useMedia("(min-width: 960px)");
   const [status, setStatus] = useState<StatusMsg | null>(null);
   const [sock, setSock] = useState<SocketState>("connecting");
   const [items, setItems] = useState<Item[]>([]);
   const [partial, setPartial] = useState("");
   const [demo, setDemo] = useState<{ running: boolean; label: string }>({ running: false, label: "" });
+  const [listening, setListening] = useState(false);
   const [notice, setNotice] = useState("");
   const [reply, setReply] = useState("");
   const [replyTone, setReplyTone] = useState<ReplyTone>("warm");
+  const [lastSaid, setLastSaid] = useState<{ text: string; tone: ReplyTone } | null>(null);
   const [speaking, setSpeaking] = useState(false);
-  const [flip, setFlip] = useState<{ text: string; note?: string } | null>(null);
+  const [flip, setFlip] = useState<Flip | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const socket = useRef<LehjaSocket | null>(null);
@@ -35,7 +43,10 @@ export default function App() {
         break;
       case "caption_final":
         setPartial("");
-        setItems((xs) => [...xs, { kind: "caption", key: `c${run.current}-${m.id}`, id: m.id, text: m.text }]);
+        setItems((xs) => [
+          ...xs,
+          { kind: "caption", key: `c${run.current}-${m.id}`, id: m.id, text: m.text, at: Date.now() },
+        ]);
         break;
       case "tone":
         // Tone arrives after its caption; attach it to the right line by id.
@@ -58,6 +69,7 @@ export default function App() {
               key: `r${run.current}-${xs.length}`,
               text: m.text,
               tone: m.tone,
+              at: Date.now(),
               note: `With a voice key, Lehja speaks this aloud in ${REPLY_VOICE[m.tone]} voice.`,
             },
           ]);
@@ -69,6 +81,7 @@ export default function App() {
         }
         break;
       case "error":
+        if (MIC_STOPPERS.has(m.code)) setListening(false);
         setNotice(m.message);
         break;
     }
@@ -83,99 +96,118 @@ export default function App() {
 
   const playDemo = () => socket.current?.send({ t: "demo_start", speed: 1 });
   const stopDemo = () => socket.current?.send({ t: "demo_stop" });
-  const listen = () => {
+  const toggleListen = () => {
     setNotice("");
-    socket.current?.send({ t: "mic_start" });
+    if (listening) {
+      socket.current?.send({ t: "mic_stop" });
+      setListening(false);
+    } else {
+      socket.current?.send({ t: "mic_start" });
+      setListening(true);
+    }
+  };
+
+  const speakText = async (text: string, tone: ReplyTone): Promise<string | undefined> => {
+    try {
+      const r = await fetch(`${apiBase()}/api/speak`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text, tone }),
+      });
+      const body = (await r.json().catch(() => ({}))) as { audio_url?: string; message?: string };
+      if (r.ok && body.audio_url) {
+        await new Audio(`${apiBase()}${body.audio_url}`).play().catch(() => undefined);
+        return undefined;
+      }
+      return `${body.message ?? "Could not speak this aloud."} Show this screen instead.`;
+    } catch {
+      return "Could not reach Lehja. Show this screen instead.";
+    }
   };
 
   const speak = async () => {
     const text = reply.trim();
     if (!text) return;
+    const tone = replyTone;
     setSpeaking(true);
-    setItems((xs) => [...xs, { kind: "reply", key: `u${Date.now()}`, text, tone: replyTone }]);
+    setItems((xs) => [...xs, { kind: "reply", key: `u${Date.now()}`, text, tone, at: Date.now() }]);
+    setLastSaid({ text, tone });
     setReply("");
-    let note: string | undefined;
-    try {
-      const r = await fetch(`${apiBase()}/api/speak`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, tone: replyTone }),
-      });
-      const body = (await r.json().catch(() => ({}))) as { audio_url?: string; message?: string };
-      if (r.ok && body.audio_url) {
-        await new Audio(`${apiBase()}${body.audio_url}`).play().catch(() => undefined);
-      } else {
-        note = `${body.message ?? "Could not speak this aloud."} Show this screen instead.`;
-      }
-    } catch {
-      note = "Could not reach Lehja. Show this screen instead.";
-    }
+    const note = await speakText(text, tone);
     setSpeaking(false);
-    setFlip({ text, note });
+    if (note) setFlip({ text, tone, note });
   };
 
   const isDemo = status?.mode !== "live";
+  const open = sock === "open";
+  const chip = !open
+    ? { cls: "is-wait", word: "Connecting" }
+    : listening
+      ? { cls: "is-rec", word: "Listening" }
+      : demo.running
+        ? { cls: "is-demo", word: "Playing demo" }
+        : isDemo
+          ? { cls: "is-demo", word: "Demo mode" }
+          : { cls: "is-ready", word: "Ready" };
+
   const empty = (
     <div className="welcome">
-      <h1>See what people say, and how they mean it.</h1>
+      <h1>Ready when you are.</h1>
       <p>
-        Lehja writes Hindi, English and Hinglish speech as live captions. Under each line it tells you how the voice
-        sounded and what the speaker most likely meant: loud but caring, or nice words said sarcastically. When it is
-        not sure, it says so.
+        Lehja writes what people say as live captions in Hindi, English or both, and tags each line with how it
+        sounded and what they most likely meant. When it is not sure, it says so.
       </p>
-      <p>Reply by typing. Lehja speaks your words aloud in the tone you choose.</p>
       <div className="welcome-actions">
         {status?.demo_available !== false && (
-          <button type="button" className="primary" onClick={playDemo} disabled={sock !== "open"}>
-            Play demo conversation
+          <button type="button" className="btn-primary" onClick={playDemo} disabled={!open}>
+            <IconPlay />
+            <span>Play the demo conversation</span>
           </button>
         )}
-        <button type="button" className="secondary" onClick={listen} disabled={sock !== "open"}>
-          Start listening
-        </button>
       </div>
-      <p className="welcome-small">Tell the people around you that Lehja is listening. Nothing is saved.</p>
+      <p className="hint">Tell the people around you that Lehja is listening.</p>
     </div>
   );
 
   return (
-    <div className="app">
+    <div className={`shell ${wide ? "is-wide" : ""}`}>
       <header className="top">
-        <span className="brand">Lehja</span>
-        <span className={`mode ${isDemo ? "mode-demo" : "mode-live"}`}>
-          {sock !== "open" ? "Connecting" : isDemo ? "Demo" : "Live"}
+        <a className="brand" href="/">
+          Lehja
+        </a>
+        <span className={`status ${chip.cls}`} role="status">
+          <span className="status-dot" aria-hidden="true" />
+          {chip.word}
         </span>
         <button type="button" className="icon-btn" onClick={() => setSettingsOpen(true)} aria-label="Settings">
-          <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M4 7h10M18 7h2M4 17h2M10 17h10" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-            <circle cx="16" cy="7" r="2.2" fill="none" stroke="currentColor" strokeWidth="2" />
-            <circle cx="8" cy="17" r="2.2" fill="none" stroke="currentColor" strokeWidth="2" />
-          </svg>
+          <IconSettings />
         </button>
       </header>
 
       {status && isDemo && (
-        <div className="banner" role="status">
+        <div className="banner">
           <div className="banner-text">
             <p>
-              {status.stt === "key_not_set"
-                ? "Speech key not set, so live captions are off. The demo plays a sample conversation."
-                : "Demo mode is on. The demo plays a sample conversation."}
+              Demo mode. Sample voices, nothing is recorded.
+              {status.stt === "key_not_set" && <span className="wide-only"> Add SARVAM_API_KEY to caption live.</span>}
             </p>
-            {demo.label && items.length > 0 && <p className="demo-label">{demo.label}</p>}
+            {demo.label && items.length > 0 && <p className="banner-sub">{demo.label}</p>}
           </div>
           {items.length > 0 &&
             (demo.running ? (
-              <button type="button" className="secondary small" onClick={stopDemo}>
-                Stop demo
+              <button type="button" className="btn-quiet" onClick={stopDemo}>
+                <IconStop />
+                <span>Stop demo</span>
               </button>
             ) : (
-              <button type="button" className="secondary small" onClick={playDemo}>
-                Play demo again
+              <button type="button" className="btn-quiet" onClick={playDemo}>
+                <IconPlay />
+                <span>Play again</span>
               </button>
             ))}
         </div>
       )}
+
       {notice && (
         <p className="notice" role="alert">
           {notice}
@@ -183,21 +215,42 @@ export default function App() {
       )}
 
       <main className="main">
-        <Conversation items={items} partial={partial} prefs={prefs} onShowBig={(t) => setFlip({ text: t })} empty={empty} />
+        <Conversation
+          items={items}
+          partial={partial}
+          prefs={prefs}
+          onShowBig={(text, tone) => setFlip({ text, tone })}
+          empty={empty}
+        />
       </main>
 
-      <footer className="bottom">
-        <ReplyBar
+      <aside className="panel">
+        <Composer
           text={reply}
           tone={replyTone}
           busy={speaking}
+          wide={wide}
+          listen={{ listening, disabled: !open, onToggle: toggleListen }}
+          lastSaid={lastSaid}
           onText={setReply}
           onTone={setReplyTone}
           onSpeak={speak}
+          onShowBig={(text, tone) => setFlip({ text, tone })}
         />
-      </footer>
+      </aside>
 
-      {flip && <FlipScreen text={flip.text} note={flip.note} onClose={() => setFlip(null)} />}
+      {flip && (
+        <FlipScreen
+          text={flip.text}
+          tone={flip.tone}
+          note={flip.note}
+          onReadAloud={async () => {
+            const note = await speakText(flip.text, flip.tone);
+            setFlip((f) => (f ? { ...f, note } : f));
+          }}
+          onClose={() => setFlip(null)}
+        />
+      )}
       {settingsOpen && <SettingsSheet prefs={prefs} set={setPrefs} onClose={() => setSettingsOpen(false)} />}
     </div>
   );

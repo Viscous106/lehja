@@ -63,6 +63,6 @@ export type ServerMsg = StatusMsg | PartialMsg | FinalMsg | ToneMsg | DemoMsg | 
 
 // What the conversation view renders.
 export type Item =
-  | { kind: "caption"; key: string; id: number; text: string; tone?: ToneMsg }
+  | { kind: "caption"; key: string; id: number; text: string; at: number; tone?: ToneMsg }
   | { kind: "scene"; key: string; title: string; note: string }
-  | { kind: "reply"; key: string; text: string; tone: ReplyTone; note?: string };
+  | { kind: "reply"; key: string; text: string; tone: ReplyTone; at: number; note?: string };

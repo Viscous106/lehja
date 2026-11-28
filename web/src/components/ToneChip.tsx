@@ -8,8 +8,8 @@ interface Props {
   reasons: boolean;
 }
 
-/** One chip per caption line, attached to it. Tap for the reason.
- * Colour is never the only signal: the intent is always written out. */
+/** One tag per caption line, attached to it. Tap for the reason.
+ * Colour is never the only signal: the meaning is always written out. */
 export function ToneChip({ tone, emoji, reasons }: Props) {
   const [open, setOpen] = useState(reasons);
   const panelId = useId();
@@ -17,12 +17,12 @@ export function ToneChip({ tone, emoji, reasons }: Props) {
 
   let body;
   if (tone.state === "unclear") {
-    body = <span className="chip-seg chip-only">Tone unclear</span>;
+    body = <span className="chip-seg">Tone unclear</span>;
   } else if (tone.state === "cues_only") {
     body = (
       <>
         <span className="chip-seg">Sounds {surface}</span>
-        <span className="chip-seg chip-quiet">Meaning not shown yet</span>
+        <span className="chip-seg chip-quiet">still learning this voice</span>
       </>
     );
   } else {
@@ -30,8 +30,8 @@ export function ToneChip({ tone, emoji, reasons }: Props) {
     const mark = emoji && INTENT_EMOJI[intent] ? `${INTENT_EMOJI[intent]} ` : "";
     body = (
       <>
-        <span className="chip-seg">Sounds {surface}</span>
-        <span className="chip-seg chip-intent">
+        <span className="chip-seg chip-sound">Sounds {surface}</span>
+        <span className="chip-seg chip-mean">
           {mark}Means <strong>{INTENT_WORD[intent]}</strong>
         </span>
       </>
@@ -53,11 +53,9 @@ export function ToneChip({ tone, emoji, reasons }: Props) {
       {open && (
         <div className="why" id={panelId}>
           {tone.why && <p className="why-line">{capital(tone.why)}.</p>}
-          {cues.length > 0 && <p className="why-cues">Voice: {cues.join(", ")}.</p>}
-          {tone.state === "chip" && <p className="why-cues">Lehja is {sureWord(tone.conf)}.</p>}
-          {tone.state === "unclear" && (
-            <p className="why-cues">Lehja shows this instead of guessing. Ask them if it matters.</p>
-          )}
+          {cues.length > 0 && <p>Voice: {cues.join(", ")}.</p>}
+          {tone.state === "chip" && <p>Lehja is {sureWord(tone.conf)}.</p>}
+          {tone.state === "unclear" && <p>Lehja shows this instead of guessing. Ask them if it matters.</p>}
         </div>
       )}
     </div>
