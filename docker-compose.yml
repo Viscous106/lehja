@@ -1,0 +1,18 @@
+# One command: docker compose up
+# Then open http://localhost:8000. No keys or .env file needed: without keys
+# Lehja starts in demo replay mode. Copy .env.example to .env to go live.
+services:
+  app:
+    build:
+      context: .
+      dockerfile: api/Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      LEHJA_MODE: ${LEHJA_MODE:-auto}
+      LEHJA_MAX_LIVE_SESSIONS: ${LEHJA_MAX_LIVE_SESSIONS:-2}
+      LEHJA_MAX_SESSION_MINUTES: ${LEHJA_MAX_SESSION_MINUTES:-10}
+      LEHJA_SESSIONS_PER_HOUR_PER_IP: ${LEHJA_SESSIONS_PER_HOUR_PER_IP:-10}
+    restart: unless-stopped

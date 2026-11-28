@@ -1,0 +1,126 @@
+{
+  "version": 1,
+  "label": "This is a scripted sample, not a live recording.",
+  "items": [
+    {
+      "type": "scene",
+      "title": "Coming home",
+      "note": "Dadi greets you at the door. Lehja is still learning her normal voice, so it shows cues only.",
+      "gap_ms": 300
+    },
+    {
+      "type": "utterance",
+      "partials": ["आ", "आ गए", "आ गए बेटा"],
+      "final": "आ गए बेटा? बहुत late हो गया।",
+      "dur_ms": 1600,
+      "tone": {
+        "state": "cues_only", "surface": "neutral", "intent": "neutral", "conf": 0,
+        "cues": {"loud_z": 0.1, "pitch_z": 0.2, "rate_z": -0.1},
+        "why": "still learning this voice"
+      },
+      "tone_delay_ms": 700
+    },
+    {
+      "type": "scene",
+      "title": "Dinner",
+      "note": "Maa calls out from the kitchen. She is loud, but she is not angry.",
+      "gap_ms": 1400
+    },
+    {
+      "type": "utterance",
+      "partials": ["खाना", "खाना खा ले", "खाना खा ले दस बज गए", "खाना खा ले दस बज गए फोन रख दे"],
+      "final": "खाना खा ले! दस बज गए हैं, phone रख दे अब।",
+      "dur_ms": 2400,
+      "tone": {
+        "state": "chip", "surface": "loud", "intent": "caring", "conf": 0.81,
+        "cues": {"loud_z": 1.9, "pitch_z": 1.2, "rate_z": 0.8},
+        "why": "loud and fast, but the words show concern"
+      },
+      "tone_delay_ms": 1100
+    },
+    {
+      "type": "scene",
+      "title": "At the shop",
+      "note": "The shopkeeper praises you, but his voice is flat.",
+      "gap_ms": 1600
+    },
+    {
+      "type": "utterance",
+      "partials": ["वाह", "वाह बहुत अच्छा किया", "वाह बहुत अच्छा किया एग्जैक्ट चेंज भी"],
+      "final": "वाह, बहुत अच्छा किया, exact change भी नहीं लाए।",
+      "dur_ms": 2200,
+      "tone": {
+        "state": "chip", "surface": "flat", "intent": "sarcastic", "conf": 0.74,
+        "cues": {"loud_z": -0.3, "pitch_z": -0.9, "rate_z": -0.4},
+        "why": "words praise you, but the voice is flat and low"
+      },
+      "tone_delay_ms": 1300
+    },
+    {
+      "type": "scene",
+      "title": "The neighbour",
+      "note": "This one really is angry. Lehja does not soften it.",
+      "gap_ms": 1600
+    },
+    {
+      "type": "utterance",
+      "partials": ["मैंने", "मैंने कितनी बार बोला है", "मैंने कितनी बार बोला है गेट बंद"],
+      "final": "मैंने कितनी बार बोला है, gate बंद रखो!",
+      "dur_ms": 2000,
+      "tone": {
+        "state": "chip", "surface": "loud", "intent": "angry", "conf": 0.86,
+        "cues": {"loud_z": 2.3, "pitch_z": 1.6, "rate_z": 1.1},
+        "why": "loud and sharp, and the words are a complaint"
+      },
+      "tone_delay_ms": 1000
+    },
+    {
+      "type": "scene",
+      "title": "A mumbled line",
+      "note": "Quiet and short. Lehja says it is unsure instead of guessing.",
+      "gap_ms": 1600
+    },
+    {
+      "type": "utterance",
+      "partials": ["हाँ", "हाँ देखते हैं"],
+      "final": "हाँ... देखते हैं।",
+      "dur_ms": 1300,
+      "tone": {
+        "state": "unclear", "surface": "soft", "intent": "neutral", "conf": 0.41,
+        "cues": {"loud_z": -1.4, "pitch_z": -0.2, "rate_z": -0.6},
+        "why": "quiet and short, it could mean several things"
+      },
+      "tone_delay_ms": 1000
+    },
+    {
+      "type": "scene",
+      "title": "Plain information",
+      "note": "Most speech is just information. The tag stays calm.",
+      "gap_ms": 1600
+    },
+    {
+      "type": "utterance",
+      "partials": ["डॉक्टर का", "डॉक्टर का अपॉइंटमेंट कल", "डॉक्टर का अपॉइंटमेंट कल सुबह ग्यारह बजे"],
+      "final": "Doctor का appointment कल सुबह ग्यारह बजे है।",
+      "dur_ms": 2300,
+      "tone": {
+        "state": "chip", "surface": "neutral", "intent": "neutral", "conf": 0.88,
+        "cues": {"loud_z": 0.0, "pitch_z": -0.1, "rate_z": 0.2},
+        "why": "even voice, the words are just information"
+      },
+      "tone_delay_ms": 900
+    },
+    {
+      "type": "scene",
+      "title": "Your reply",
+      "note": "You type a reply and pick how it should sound. Lehja speaks it aloud.",
+      "gap_ms": 1600
+    },
+    {
+      "type": "reply",
+      "text": "हाँ माँ, अभी आता हूँ। Two minutes.",
+      "tone": "warm",
+      "gap_ms": 1200
+    }
+  ]
+}

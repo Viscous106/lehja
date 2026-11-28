@@ -1,0 +1,80 @@
+"""Session hub: counts sockets and enforces the live-mode cost guard.
+
+Limits only apply to live sessions (they spend provider credit). Demo replay
+is free, so any number of judges can run it at once.
+"""
+
+from __future__ import annotations
+
+import time
+from collections import defaultdict, deque
+from dataclasses import dataclass, field
+
+
+@dataclass
+class Stats:
+    sockets_total: int = 0
+    demo_runs: int = 0
+    live_sessions_total: int = 0
+    rejected_live: int = 0
+    tone_ms: deque = field(default_factory=lambda: deque(maxlen=200))
+
+    def snapshot(self, active: int, live_active: int) -> dict:
+        tone = sorted(self.tone_ms)
+
+        def pct(p: float) -> float | None:
+            if not tone:
+                return None
+            return tone[min(len(tone) - 1, int(p * len(tone)))]
+
+        return {
+            "active_sockets": active,
+            "active_live": live_active,
+            "sockets_total": self.sockets_total,
+            "demo_runs": self.demo_runs,
+            "live_sessions_total": self.live_sessions_total,
+            "rejected_live": self.rejected_live,
+            "tone_ms_p50": pct(0.5),
+            "tone_ms_p95": pct(0.95),
+        }
+
+
+class SessionHub:
+    def __init__(self, max_live: int, per_hour_per_ip: int, clock=time.monotonic):
+        self.max_live = max_live
+        self.per_hour_per_ip = per_hour_per_ip
+        self.clock = clock
+        self.active = 0
+        self.live_active = 0
+        self._live_starts: dict[str, deque] = defaultdict(deque)
+        self.stats = Stats()
+
+    def open(self) -> None:
+        self.active += 1
+        self.stats.sockets_total += 1
+
+    def close(self) -> None:
+        self.active = max(0, self.active - 1)
+
+    def try_start_live(self, ip: str) -> str | None:
+        """Returns None if allowed, else a reason code for the client."""
+        now = self.clock()
+        starts = self._live_starts[ip]
+        while starts and now - starts[0] > 3600:
+            starts.popleft()
+        if self.live_active >= self.max_live:
+            self.stats.rejected_live += 1
+            return "busy"
+        if len(starts) >= self.per_hour_per_ip:
+            self.stats.rejected_live += 1
+            return "rate_limited"
+        starts.append(now)
+        self.live_active += 1
+        self.stats.live_sessions_total += 1
+        return None
+
+    def end_live(self) -> None:
+        self.live_active = max(0, self.live_active - 1)
+
+    def snapshot(self) -> dict:
+        return self.stats.snapshot(self.active, self.live_active)
