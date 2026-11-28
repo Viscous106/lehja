@@ -54,6 +54,20 @@ docker compose up --build
 | Tone engine (prosody cues + Gemini) | In progress |
 | Spoken replies (Bulbul) | In progress |
 
+## Architecture
+
+High level: who uses Lehja, how it is deployed, and what happens for one sentence and one reply.
+
+![Lehja HLD](docs/architecture/lehja-hld.png)
+
+Low level: backend and frontend parts, the tone gate, modes and failures, the message contract and the decision log.
+
+![Lehja LLD](docs/architecture/lehja-lld.png)
+
+Editable board: [open in Excalidraw](https://excalidraw.com/#json=Exiv52PF0XjRdS1Rh2LEm,i-v5HNNZjCj2Ff3z0mMfLA).
+The source file is [`docs/architecture/lehja-architecture.excalidraw`](docs/architecture/lehja-architecture.excalidraw)
+(open it at excalidraw.com with File > Open). SVG versions sit next to the PNGs.
+
 ## How it works
 
 ```
