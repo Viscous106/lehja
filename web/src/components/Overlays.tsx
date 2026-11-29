@@ -12,10 +12,17 @@ const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select
 /** Modal behaviour: Escape closes, Tab stays inside the dialog, and focus
  *  goes back to whatever opened it when it closes. */
 function useDialog(box: React.RefObject<HTMLElement | null>, onClose: () => void) {
+  // The parent passes a new onClose on every render. Keep the latest in a ref so the
+  // effect below runs once per open; re-running it would hand focus back to the opener
+  // while the dialog is still up (e.g. when the Speak button re-renders behind it).
+  const close = useRef(onClose);
+  useEffect(() => {
+    close.current = onClose;
+  }, [onClose]);
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
     const fn = (e: KeyboardEvent) => {
-      if (e.key === "Escape") return onClose();
+      if (e.key === "Escape") return close.current();
       if (e.key !== "Tab" || !box.current) return;
       const els = [...box.current.querySelectorAll<HTMLElement>(FOCUSABLE)];
       if (els.length === 0) return;
@@ -35,7 +42,7 @@ function useDialog(box: React.RefObject<HTMLElement | null>, onClose: () => void
       window.removeEventListener("keydown", fn);
       if (opener?.isConnected) opener.focus();
     };
-  }, [box, onClose]);
+  }, [box]);
 }
 
 interface FlipProps {
