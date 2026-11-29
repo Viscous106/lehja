@@ -45,6 +45,8 @@ function cueWord(z: number, up: string, down: string): string {
  * Colour is never the only signal: the meaning is always written out. */
 export function ToneChip({ tone, emoji, reasons }: Props) {
   const [open, setOpen] = useState(reasons);
+  // Turning "always show the reason" on or off applies to tags already on screen too.
+  useEffect(() => setOpen(reasons), [reasons]);
   const panelId = useId();
   const surface = SURFACE_WORD[tone.surface ?? "neutral"];
   const isChip = tone.state === "chip";

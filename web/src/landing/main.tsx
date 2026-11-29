@@ -1,0 +1,13 @@
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import "@fontsource/tiro-devanagari-hindi/400.css";
+import "@fontsource-variable/anek-devanagari";
+import "@fontsource-variable/noto-sans-devanagari";
+import "./landing.css";
+import Landing from "./Landing";
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <Landing />
+  </StrictMode>,
+);
