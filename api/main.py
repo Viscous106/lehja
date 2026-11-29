@@ -9,15 +9,21 @@ import contextlib
 import json
 import logging
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from config import load_settings
-from replay import REPLY_TONES, ScriptError, load_script, play_script
+import cues as cues_mod
+from config import Settings, load_settings
+from live import LiveSession
+from replay import ScriptError, load_script, play_script
 from session import SessionHub
+from stt import SarvamStt
+from tone import GeminiToneModel, ToneJob
+from tts import AudioStore, SarvamTts, TtsError, Synthesiser, normalise_tone, pick_voice
 
 log = logging.getLogger("lehja")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -31,8 +37,32 @@ KEY_NOT_SET = {
 }
 
 
+@dataclass
+class Providers:
+    """The three outside services. None means 'no key': that part stays in demo/cues-only mode.
+    Tests replace these with fakes; clients are built lazily so a missing key never crashes boot."""
+
+    stt_factory: object | None = None
+    tone_model: object | None = None
+    tts: Synthesiser | None = None
+
+
+def build_providers(s: Settings) -> Providers:
+    return Providers(
+        stt_factory=SarvamStt(s.sarvam_api_key, language=s.stt_language) if (s.live and s.has_stt_key) else None,
+        tone_model=GeminiToneModel(s.gemini_api_key, s.tone_model) if (s.live and s.has_tone_key) else None,
+        tts=SarvamTts(s.sarvam_api_key) if (s.live and s.has_tts_key) else None,
+    )
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    app.state.providers = build_providers(settings)
+    app.state.audio = AudioStore()
+    app.state.session_limit_s = settings.max_session_minutes * 60
+    if app.state.providers.stt_factory is not None:
+        # librosa compiles on first use (seconds). Do it now, not during the first sentence.
+        asyncio.get_running_loop().run_in_executor(None, cues_mod.warm_up)
     path = settings.fixtures_dir / "demo.json"
     try:
         app.state.script = load_script(path)
@@ -74,14 +104,30 @@ class SpeakRequest(BaseModel):
 
 @app.post("/api/speak")
 async def speak(req: SpeakRequest):
-    if req.tone not in REPLY_TONES:
+    tone = normalise_tone(req.tone)
+    if tone is None:
         return JSONResponse({"error": "bad_tone", "message": "Tone must be warm, neutral or urgent."},
                             status_code=422)
-    if not settings.has_tts_key or not settings.live:
+    tts = app.state.providers.tts
+    if tts is None:
         return JSONResponse({"error": "key_not_set", "message": KEY_NOT_SET["tts"]}, status_code=503)
-    # Live Bulbul adapter lands in tts.py next; until then say so plainly.
-    return JSONResponse({"error": "tts_not_ready", "message": "Spoken replies are not wired up yet."},
-                        status_code=501)
+    voice = pick_voice(req.text, tone, dict(settings.voices))
+    try:
+        audio, mime = await tts.synth(req.text, voice)
+    except TtsError as exc:
+        log.warning("tts failed: %s", exc.code)
+        return JSONResponse({"error": exc.code, "message": exc.message}, status_code=502)
+    key = app.state.audio.put(audio, mime)
+    return {"audio_url": f"/api/audio/{key}"}
+
+
+@app.get("/api/audio/{key}")
+async def audio(key: str):
+    item = app.state.audio.get(key)
+    if item is None:
+        return JSONResponse({"error": "gone", "message": "That audio has expired."}, status_code=404)
+    data, mime = item
+    return Response(content=data, media_type=mime, headers={"Cache-Control": "no-store"})
 
 
 class Conn:
@@ -94,6 +140,9 @@ class Conn:
         self.next_id = 1
         self.live = False
         self.warned_key = False
+        self.session: LiveSession | None = None
+        self.limit: asyncio.Task | None = None
+        self.force_demo = False  # set when the speech provider failed for good on this socket
 
     async def send(self, msg: dict) -> None:
         async with self.lock:
@@ -101,6 +150,21 @@ class Conn:
 
     async def error(self, code: str, message: str) -> None:
         await self.send({"t": "error", "code": code, "message": message})
+
+    def release_live(self) -> None:
+        """Give the live slot back to the cost guard. Safe to call twice."""
+        if self.live:
+            self.live = False
+            hub.end_live()
+        if self.limit and not self.limit.done():
+            self.limit.cancel()
+        self.limit = None
+
+    async def stop_live(self) -> None:
+        session, self.session = self.session, None
+        self.release_live()
+        if session:
+            await session.stop()
 
     def stop_demo(self) -> None:
         if self.demo and not self.demo.done():
@@ -122,6 +186,51 @@ async def run_demo(conn: Conn, speed: float) -> None:
         raise
 
 
+async def start_live(conn: Conn, ip: str) -> None:
+    prov = app.state.providers
+    if prov.stt_factory is None:
+        conn.warned_key = True
+        await conn.error("key_not_set", KEY_NOT_SET["stt"])
+        return
+    if conn.force_demo:
+        await conn.error("stt_unavailable", "Live captions stopped working on this connection. Reload to try again.")
+        return
+    if conn.session is not None:
+        return  # already listening
+    reason = hub.try_start_live(ip)
+    if reason:
+        text = {"busy": "Live captions are busy right now. Try again in a minute.",
+                "rate_limited": "Too many live sessions from this network. Try again later."}
+        await conn.error(reason, text[reason])
+        return
+    conn.live = True
+
+    async def fallback(code: str, message: str) -> None:
+        conn.force_demo = True
+        await conn.error(code, message)
+        st = settings.status()
+        st.update(mode="demo", stt="off", demo_available=app.state.script is not None)
+        await conn.send(st)
+        asyncio.create_task(conn.stop_live())  # not awaited here: the relay task is the caller
+
+    async def stopped(code: str, message: str) -> None:
+        await conn.error(code, message)
+        asyncio.create_task(conn.stop_live())
+
+    job = ToneJob(prov.tone_model, threshold=settings.tone_threshold, on_timing=hub.stats.tone_ms.append)
+    conn.session = LiveSession(conn, prov.stt_factory, job, fallback)
+    conn.session.relay.on_stop_error = stopped
+    conn.session.start()
+
+    async def limit() -> None:
+        await asyncio.sleep(app.state.session_limit_s)
+        conn.limit = None  # stop_live() below must not cancel this very task
+        await conn.error("session_limit", "Live session time limit reached. Press Listen to start again.")
+        await conn.stop_live()
+
+    conn.limit = asyncio.create_task(limit())
+
+
 async def handle(conn: Conn, msg: dict, ip: str) -> None:
     kind = msg.get("t")
     if kind == "demo_start":
@@ -134,29 +243,11 @@ async def handle(conn: Conn, msg: dict, ip: str) -> None:
     elif kind == "demo_stop":
         conn.stop_demo()
     elif kind == "mic_start":
-        if not settings.live or not settings.has_stt_key:
-            conn.warned_key = True
-            await conn.error("key_not_set", KEY_NOT_SET["stt"])
-            return
-        reason = hub.try_start_live(ip)
-        if reason:
-            text = {"busy": "Live captions are busy right now. Try again in a minute.",
-                    "rate_limited": "Too many live sessions from this network. Try again later."}
-            await conn.error(reason, text[reason])
-            return
-        conn.live = True
-        # Live Saaras relay lands in stt.py next.
-        await conn.error("stt_not_ready", "Live captions are not wired up yet. Use the demo for now.")
-        hub.end_live()
-        conn.live = False
+        await start_live(conn, ip)
     elif kind == "mic_stop":
-        if conn.live:
-            hub.end_live()
-            conn.live = False
+        await conn.stop_live()
     elif kind == "audio_chunk":
-        if not conn.live and not conn.warned_key:
-            conn.warned_key = True
-            await conn.error("key_not_set", KEY_NOT_SET["stt"])
+        pass  # JSON stand-in for binary frames; real audio goes through ws_endpoint
     elif kind == "ping":
         await conn.send({"t": "pong"})
     else:
@@ -176,7 +267,11 @@ async def ws_endpoint(ws: WebSocket):
             if frame.get("type") == "websocket.disconnect":
                 break
             if frame.get("bytes") is not None:
-                await handle(conn, {"t": "audio_chunk"}, ip)
+                if conn.session is not None:
+                    conn.session.feed(frame["bytes"])
+                elif not conn.warned_key and app.state.providers.stt_factory is None:
+                    conn.warned_key = True
+                    await conn.error("key_not_set", KEY_NOT_SET["stt"])
                 continue
             try:
                 msg = json.loads(frame.get("text") or "")
@@ -189,8 +284,7 @@ async def ws_endpoint(ws: WebSocket):
         pass
     finally:
         conn.stop_demo()
-        if conn.live:
-            hub.end_live()
+        await conn.stop_live()
         hub.close()
 
 
