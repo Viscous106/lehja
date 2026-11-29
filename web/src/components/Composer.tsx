@@ -29,6 +29,8 @@ interface Props {
   onTone: (t: ReplyTone) => void;
   onSpeak: () => void;
   onShowBig: (text: string, tone: ReplyTone, key: string) => void;
+  canReplay: boolean;
+  onReplay: (key: string) => void;
 }
 
 const TONES: { id: ReplyTone; label: string; how: string }[] = [
@@ -315,13 +317,20 @@ export function Composer(p: Props) {
           >
             <p className="last-tone">Last {SAID[p.lastSaid.tone]}</p>
             <p className="last-text">{p.lastSaid.text}</p>
-            <button
-              type="button"
-              className="text-btn"
-              onClick={() => p.lastSaid && p.onShowBig(p.lastSaid.text, p.lastSaid.tone, p.lastSaid.key)}
-            >
-              Show it big
-            </button>
+            <div className="reply-actions">
+              <button
+                type="button"
+                className="text-btn"
+                onClick={() => p.lastSaid && p.onShowBig(p.lastSaid.text, p.lastSaid.tone, p.lastSaid.key)}
+              >
+                Show it big
+              </button>
+              {p.canReplay && (
+                <button type="button" className="text-btn" onClick={() => p.lastSaid && p.onReplay(p.lastSaid.key)}>
+                  Play again
+                </button>
+              )}
+            </div>
           </motion.section>
         )}
       </AnimatePresence>

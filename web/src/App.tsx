@@ -9,6 +9,8 @@ import { usePrefs, useMedia } from "./lib/prefs";
 import { EASE, SNAP, useVoiceLevel, type LevelMode } from "./lib/motion";
 import { LehjaSocket, apiBase, type SocketState } from "./lib/socket";
 import { MicError, startMic, type Mic } from "./lib/mic";
+import { Player } from "./lib/player";
+import { useWakeLock } from "./lib/wakeLock";
 import type { Item, ReplyTone, ServerMsg, StatusMsg } from "./lib/types";
 
 const REPLY_VOICE = { warm: "a warm", neutral: "a plain", urgent: "an urgent" } as const;
@@ -25,6 +27,14 @@ const NO_LIVE = {
 } as const;
 
 type Flip = { text: string; tone: ReplyTone; key: string; note?: string };
+type Clip = { url: string; text: string; tone: ReplyTone };
+
+// Keep the spoken audio of the last few replies in the browser: the server
+// forgets it after five minutes, and replaying should not cost another voice call.
+const KEEP_CLIPS = 20;
+// After Lehja stops talking, wait this long before the mic sends again,
+// so the end of its own voice is not captioned as "them".
+const MIC_RESUME_MS = 300;
 type Demo = { running: boolean; label: string; scenes: number; seen: number };
 
 const SAMPLE_TAGS = [
@@ -63,6 +73,22 @@ export default function App() {
   const heardLive = useRef(false);
   // Keeps the "why" notice on screen when the app starts the demo by itself.
   const keepNotice = useRef(false);
+  // key -> the reply's audio plus its words, so replay works even after the demo clears the screen.
+  const clips = useRef(new Map<string, Clip>());
+  const speechRun = useRef(0);
+  const idleTimer = useRef(0);
+  const [voiced, setVoiced] = useState<ReadonlySet<string>>(new Set());
+  const [player] = useState(
+    () =>
+      new Player({
+        // The mic stays open but stops sending while Lehja speaks.
+        onStart: () => mic.current?.setSending(false),
+        onEnd: () =>
+          window.setTimeout(() => {
+            if (!player.playing) mic.current?.setSending(true);
+          }, MIC_RESUME_MS),
+      }),
+  );
 
   const stopMic = useCallback((tellServer: boolean) => {
     micRun.current++;
@@ -135,7 +161,7 @@ export default function App() {
             },
           ]);
         } else if (m.event === "audio") {
-          new Audio(`${apiBase()}${m.src}`).play().catch(() => undefined);
+          void player.play(`${apiBase()}${m.src}`);
         } else {
           // "stopped" can arrive just after the mic started; keep a live half-line.
           if (!mic.current) setPartial("");
@@ -151,7 +177,7 @@ export default function App() {
         setNotice(m.message);
         break;
     }
-  }, [stopMic]);
+  }, [stopMic, player]);
 
   const onSockState = useCallback(
     (st: SocketState) => {
@@ -175,9 +201,10 @@ export default function App() {
     s.connect();
     return () => {
       stopMic(false);
+      player.stop();
       s.close();
     };
-  }, [onMessage, onSockState, stopMic]);
+  }, [onMessage, onSockState, stopMic, player]);
 
   // Re-check "is someone speaking" shortly after the last caption event.
   useEffect(() => {
@@ -195,16 +222,22 @@ export default function App() {
 
   const voiceActive = phase === "speaking" || Date.now() < voiceUntil || partial !== "";
   const levelMode: LevelMode = voiceActive ? "voice" : listening ? "listening" : "idle";
+  useWakeLock(listening || demo.running || phase === "speaking");
   const micLevel = useCallback(() => mic.current?.level() ?? 0, []);
-  const level = useVoiceLevel(levelMode, prefs.calm, listening ? micLevel : undefined);
+  // While Lehja talks the mic is paused, so the orb follows the voice, not the mic.
+  const level = useVoiceLevel(levelMode, prefs.calm, listening && phase !== "speaking" ? micLevel : undefined);
   const glow = useRef<HTMLDivElement>(null);
   useMotionValueEvent(level, "change", (v) => glow.current?.style.setProperty("--lvl", v.toFixed(3)));
 
   const playDemo = () => {
+    player.prime(); // the demo's voice clips play later, outside this tap
     if (mic.current || micStarting) stopMic(true); // the demo and the mic would talk over each other
     socket.current?.send({ t: "demo_start", speed: 1 });
   };
-  const stopDemo = () => socket.current?.send({ t: "demo_stop" });
+  const stopDemo = () => {
+    player.stop(); // a demo voice clip may be mid-sentence
+    socket.current?.send({ t: "demo_stop" });
+  };
   const toggleListen = () => {
     setNotice("");
     if (listening || micStarting) {
@@ -236,6 +269,7 @@ export default function App() {
           return;
         }
         mic.current = m;
+        if (player.playing) m.setSending(false); // Lehja is mid-sentence; the player's end resumes it
         socket.current?.send({ t: "mic_start" });
         setMicStarting(false);
         setListening(true);
@@ -248,22 +282,89 @@ export default function App() {
     );
   };
 
-  const speakText = async (text: string, tone: ReplyTone): Promise<string | undefined> => {
+  /** Asks the server for the voice and keeps it as a local blob. Returns a URL or a note for the flip screen. */
+  const fetchVoice = async (text: string, tone: ReplyTone): Promise<{ url: string } | { note: string }> => {
+    const ctl = new AbortController();
+    const timer = window.setTimeout(() => ctl.abort(), 15000);
     try {
       const r = await fetch(`${apiBase()}/api/speak`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text, tone }),
+        signal: ctl.signal,
       });
       const body = (await r.json().catch(() => ({}))) as { audio_url?: string; message?: string };
-      if (r.ok && body.audio_url) {
-        await new Audio(`${apiBase()}${body.audio_url}`).play().catch(() => undefined);
-        return undefined;
+      if (!r.ok || !body.audio_url) {
+        const msg = body.message ?? "Could not speak this aloud.";
+        // Some server messages already say what to do next.
+        return { note: /this screen/i.test(msg) ? msg : `${msg} Show this screen instead.` };
       }
-      return `${body.message ?? "Could not speak this aloud."} Show this screen instead.`;
+      const a = await fetch(`${apiBase()}${body.audio_url}`, { signal: ctl.signal });
+      if (!a.ok) return { note: "The voice did not come through. Show this screen instead." };
+      return { url: URL.createObjectURL(await a.blob()) };
     } catch {
-      return "Could not reach Lehja. Show this screen instead.";
+      return { note: "Could not reach Lehja. Show this screen instead." };
+    } finally {
+      window.clearTimeout(timer);
     }
+  };
+
+  const remember = (key: string, clip: Clip) => {
+    const map = clips.current;
+    const prev = map.get(key);
+    if (prev && prev.url !== clip.url && prev.url !== player.current) URL.revokeObjectURL(prev.url);
+    map.delete(key); // re-insert so the map stays in least-recently-used order
+    map.set(key, clip);
+    for (const [k, c] of map) {
+      if (map.size <= KEEP_CLIPS) break;
+      if (c.url === player.current) continue; // never pull audio out from under the player
+      URL.revokeObjectURL(c.url);
+      map.delete(k);
+    }
+    setVoiced(new Set(map.keys()));
+  };
+
+  /** Speaks one reply. `key` "draft" (Show big on unsent text) is never cached: the text may still change. */
+  const say = async (key: string, text: string, tone: ReplyTone): Promise<string | undefined> => {
+    const hit = clips.current.get(key);
+    let url: string;
+    if (hit) {
+      url = hit.url;
+      remember(key, hit); // mark as recently used
+    } else {
+      const got = await fetchVoice(text, tone);
+      if ("note" in got) return got.note;
+      url = got.url;
+      if (key !== "draft") remember(key, { url, text, tone });
+    }
+    const res = await player.play(url);
+    if (key === "draft") URL.revokeObjectURL(url);
+    if (res === "blocked") return "This browser blocked the sound. Tap Read aloud, or show this screen instead.";
+    if (res === "failed") return "Could not play the voice. Show this screen instead.";
+    return undefined;
+  };
+
+  const runSpeech = async (key: string, text: string, tone: ReplyTone) => {
+    const id = ++speechRun.current;
+    window.clearTimeout(idleTimer.current);
+    setPhase("speaking");
+    // Hold "speaking" at least briefly so a fast failure still reads as an attempt.
+    const [note] = await Promise.all([say(key, text, tone), new Promise((r) => setTimeout(r, 600))]);
+    // If a newer speech started meanwhile, it owns the phase; this one must not end it.
+    if (id === speechRun.current) {
+      setPhase("done");
+      idleTimer.current = window.setTimeout(() => setPhase("idle"), 1400);
+    }
+    return note;
+  };
+
+  const replay = (key: string) => {
+    const clip = clips.current.get(key);
+    if (!clip || phase === "speaking") return;
+    player.prime();
+    void runSpeech(key, clip.text, clip.tone).then(
+      (note) => note && setFlip({ text: clip.text, tone: clip.tone, key, note }),
+    );
   };
 
   const speak = async () => {
@@ -271,13 +372,11 @@ export default function App() {
     if (!text) return;
     const tone = replyTone;
     const key = `u${Date.now()}`;
-    setPhase("speaking");
+    player.prime(); // inside the tap, before any await
     setItems((xs) => [...xs, { kind: "reply", key, text, tone, at: Date.now(), mine: true }]);
     setLastSaid({ text, tone, key });
     setReply("");
-    const [note] = await Promise.all([speakText(text, tone), new Promise((r) => setTimeout(r, 900))]);
-    setPhase("done");
-    window.setTimeout(() => setPhase("idle"), 1400);
+    const note = await runSpeech(key, text, tone);
     if (note) setFlip({ text, tone, key, note });
   };
 
@@ -297,13 +396,15 @@ export default function App() {
   const orbState = voiceActive ? "voice" : listening ? "listening" : "idle";
   const stateWord = micStarting
     ? "Asking for the mic…"
-    : voiceActive
-      ? "Hearing someone"
-      : listening
-        ? "Listening"
-        : demo.running
-          ? "Demo is playing"
-          : "Tap the orb to listen";
+    : phase === "speaking"
+      ? "Lehja is speaking"
+      : voiceActive
+        ? "Hearing someone"
+        : listening
+          ? "Listening"
+          : demo.running
+            ? "Demo is playing"
+            : "Tap the orb to listen";
 
   const empty = (
     <div className="welcome">
@@ -466,6 +567,9 @@ export default function App() {
               partial={partial}
               prefs={prefs}
               onShowBig={(text, tone, key) => setFlip({ text, tone, key })}
+              voiced={voiced}
+              onReplay={replay}
+              busy={phase === "speaking"}
               empty={empty}
             />
           </main>
@@ -481,6 +585,8 @@ export default function App() {
               stateWord={stateWord}
               listen={{ listening: listening || micStarting, starting: micStarting, disabled: !open, onToggle: toggleListen }}
               lastSaid={lastSaid}
+              canReplay={!!lastSaid && voiced.has(lastSaid.key) && phase !== "speaking"}
+              onReplay={replay}
               onText={setReply}
               onTone={setReplyTone}
               onSpeak={speak}
@@ -496,9 +602,13 @@ export default function App() {
                 tone={flip.tone}
                 layoutKey={flip.key}
                 note={flip.note}
+                speaking={phase === "speaking"}
                 onReadAloud={async () => {
-                  const note = await speakText(flip.text, flip.tone);
-                  setFlip((f) => (f ? { ...f, note } : f));
+                  if (phase === "speaking") return;
+                  player.prime();
+                  const note = await runSpeech(flip.key, flip.text, flip.tone);
+                  const key = flip.key;
+                  setFlip((f) => (f && f.key === key ? { ...f, note } : f));
                 }}
                 onClose={() => setFlip(null)}
               />
