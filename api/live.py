@@ -94,6 +94,8 @@ class LiveSession:
 
     # -- down: provider events
     async def _partial(self, text: str) -> None:
+        if text == self.last_partial:
+            return  # the provider often repeats a partial word for word; skip the resend
         self.last_partial = text
         await self.conn.send({"t": "caption_partial", "text": text, "ts": self._ts()})
 

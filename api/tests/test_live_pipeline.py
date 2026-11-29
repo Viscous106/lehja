@@ -83,6 +83,16 @@ def test_caption_then_tone_arrive_in_order_with_the_same_id(client, baseline_rea
     assert set(tone["cues"]) == {"loud_z", "pitch_z", "rate_z"}
 
 
+def test_repeated_partials_are_sent_once(client, baseline_ready):
+    conn = ScriptedConn([SttPartial("khana"), SttPartial("khana"), SttPartial("khana kha"),
+                         SttPartial("khana kha"), SttFinal("खाना खा ले")])
+    use(ScriptedStt(conn), FakeTone(CARING))
+    with client.websocket_connect("/ws") as ws:
+        listen(ws)
+        msgs = until(ws, lambda m: m["t"] == "tone")
+    assert [m["text"] for m in msgs if m["t"] == "caption_partial"] == ["khana", "khana kha"]
+
+
 def test_message_shapes_match_the_frozen_contract(client, baseline_ready):
     use(ScriptedStt(ScriptedConn([SttPartial("a b"), SttFinal("a b c d")])), FakeTone(CARING))
     with client.websocket_connect("/ws") as ws:
