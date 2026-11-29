@@ -66,6 +66,12 @@ export class Player {
     return this.done ? this.el.src : null;
   }
 
+  /** Seconds played and the clip's length (NaN until loaded) while a clip plays; null otherwise.
+   *  Read-only, for showing which word is being spoken. */
+  get progress(): { t: number; d: number } | null {
+    return this.done ? { t: this.el.currentTime, d: this.el.duration } : null;
+  }
+
   /** Plays src to the end. Starting a new clip stops the current one. */
   play(src: string): Promise<PlayResult> {
     this.finish("stopped");
