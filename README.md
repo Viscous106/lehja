@@ -44,15 +44,46 @@ docker compose up --build
 | `GEMINI_API_KEY` | Tone of each sentence (`gemini-3.5-flash-lite`) |
 | `LEHJA_MODE` | `auto` (live if a Sarvam key is set), `demo` or `live` |
 | `LEHJA_MAX_LIVE_SESSIONS`, `LEHJA_MAX_SESSION_MINUTES`, `LEHJA_SESSIONS_PER_HOUR_PER_IP` | Cost guard for live mode |
+| `LEHJA_TONE_MODEL`, `LEHJA_TONE_THRESHOLD`, `LEHJA_STT_LANGUAGE`, `LEHJA_VOICE_*` | Optional tuning, see `.env.example` |
+
+## Test it with your keys
+
+Everything below needs only the two keys in `.env`; nothing else to configure.
+
+```bash
+cp .env.example .env            # add SARVAM_API_KEY and GEMINI_API_KEY
+docker compose up --build -d
+curl localhost:8000/api/status  # expect "mode":"live","stt":"live","tone":"live","tts":"live"
+```
+
+1. **Live captions and tone, in the browser.** Open http://localhost:8000, press Listen, speak
+   Hindi, English or Hinglish. Captions appear about a second after you stop; a tone tag
+   follows within about 2 s. The first ~30 s of a voice show how it sounded only: Lehja is
+   still learning your normal volume and pitch.
+2. **Same thing without a browser mic** (needs `ffmpeg` and `pip install websockets`):
+   `python scripts/smoke.py some-clip.wav` streams the clip in real time and prints when each
+   caption and tag arrived. Add `--speak "theek hai" --tone warm` to test spoken replies and
+   save `smoke-reply.mp3`.
+3. **Pick the reply voices.** `python scripts/list_voices.py` shows which speakers your key
+   accepts. Listen, then set `LEHJA_VOICE_WARM_EN` and friends in `.env`.
+4. **Measure the tone engine and choose the threshold.** Record clips, fill `eval/labels.csv`,
+   run `python eval/eval_tone.py`. See [`eval/README.md`](eval/README.md).
+5. **Check the failure paths.** A wrong `SARVAM_API_KEY` shows a "key rejected" banner and falls
+   back to the demo. Unplug the network mid-sentence: captions retry after 1, 2, 4 s, then the
+   demo. `curl localhost:8000/stats` shows counts and timings only, never captions or audio.
+
+Run the tests (no keys needed, about 20 s): `cd api && pytest -q`.
 
 ## Status
 
 | Part | State |
 | --- | --- |
 | Docker boot with no keys, demo replay, caption and tone UI, reply flip screen, settings | Working |
-| Live captions (Sarvam realtime relay, browser mic capture) | In progress |
-| Tone engine (prosody cues + Gemini) | In progress |
-| Spoken replies (Bulbul) | In progress |
+| Server: live captions (Sarvam realtime relay, retries, demo fallback) | Built, tested with fakes; needs a live-key check |
+| Server: tone engine (voice cues + Gemini + gate) | Built, tested with fakes; threshold not tuned yet |
+| Server: spoken replies (Bulbul, `/api/speak`) | Built, tested with fakes; voice choices not checked by ear |
+| Tone eval harness (`eval/`) | Built; waiting for our 50 recorded clips |
+| Browser mic capture and reply playback | See issue #2 |
 
 ## Architecture
 
@@ -92,7 +123,8 @@ server -> client  {"t":"tone","id":7,"state":"chip|unclear|cues_only","surface":
                    "conf":0.78,"cues":{"loud_z":1.9,"pitch_z":1.2,"rate_z":0.8},"why":"..."}
 server -> client  {"t":"demo","event":"start|scene|reply|audio|end|stopped",...}
 server -> client  {"t":"error","code":"key_not_set|busy|rate_limited|...","message":"..."}
-POST /api/speak   {"text":"...","tone":"warm|neutral|urgent"} -> {"audio_url":"..."} or an error with a message
+POST /api/speak   {"text":"...","tone":"warm|neutral|urgent"} -> {"audio_url":"/api/audio/<id>"} or an error with a message
+GET  /api/audio/<id>   the spoken reply (kept in memory for a few minutes, never on disk)
 GET  /healthz     GET /api/status     GET /stats (counts and timings only, never content)
 ```
 
