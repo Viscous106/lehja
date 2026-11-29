@@ -234,6 +234,6 @@ class ToneJob:
             except Exception as exc:  # network, quota, SDK: never take the session down
                 log.warning("tone model error: %s", type(exc).__name__)
         msg = decide(inp, out, self.threshold)
-        if self.on_timing:
+        if self.on_timing and needs_model:  # instant cues-only answers would hide the model's real latency
             self.on_timing((time.monotonic() - t0) * 1000)
         return msg
