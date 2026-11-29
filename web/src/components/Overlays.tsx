@@ -12,10 +12,17 @@ const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select
 /** Modal behaviour: Escape closes, Tab stays inside the dialog, and focus
  *  goes back to whatever opened it when it closes. */
 function useDialog(box: React.RefObject<HTMLElement | null>, onClose: () => void) {
+  // The parent passes a new onClose on every render. Keep the latest in a ref so the
+  // effect below runs once per open; re-running it would hand focus back to the opener
+  // while the dialog is still up (e.g. when the Speak button re-renders behind it).
+  const close = useRef(onClose);
+  useEffect(() => {
+    close.current = onClose;
+  }, [onClose]);
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
     const fn = (e: KeyboardEvent) => {
-      if (e.key === "Escape") return onClose();
+      if (e.key === "Escape") return close.current();
       if (e.key !== "Tab" || !box.current) return;
       const els = [...box.current.querySelectorAll<HTMLElement>(FOCUSABLE)];
       if (els.length === 0) return;
@@ -35,7 +42,7 @@ function useDialog(box: React.RefObject<HTMLElement | null>, onClose: () => void
       window.removeEventListener("keydown", fn);
       if (opener?.isConnected) opener.focus();
     };
-  }, [box, onClose]);
+  }, [box]);
 }
 
 interface FlipProps {
@@ -43,13 +50,14 @@ interface FlipProps {
   tone: ReplyTone;
   layoutKey: string;
   note?: string;
+  speaking: boolean;
   onReadAloud: () => void;
   onClose: () => void;
 }
 
 /** The reply, huge and plain, for the hearing person to read.
  * "Turn for them" spins it round for someone across the table. */
-export function FlipScreen({ text, tone, layoutKey, note, onReadAloud, onClose }: FlipProps) {
+export function FlipScreen({ text, tone, layoutKey, note, speaking, onReadAloud, onClose }: FlipProps) {
   const close = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const [turned, setTurned] = useState(false);
@@ -78,9 +86,9 @@ export function FlipScreen({ text, tone, layoutKey, note, onReadAloud, onClose }
         </motion.p>
         {note && <p className="flip-note">{note}</p>}
         <div className="flip-actions">
-          <button type="button" className="btn-quiet big" onClick={onReadAloud}>
+          <button type="button" className="btn-quiet big" onClick={onReadAloud} disabled={speaking} aria-busy={speaking || undefined}>
             <IconSpeak />
-            <span>Read aloud</span>
+            <span>{speaking ? "Speaking…" : "Read aloud"}</span>
           </button>
           <button type="button" className="btn-quiet big" onClick={() => setTurned((t) => !t)} aria-pressed={turned}>
             <span>Turn for them</span>

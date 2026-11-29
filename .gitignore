@@ -11,3 +11,7 @@ api/static/
 web/android/app/build/
 web/android/build/
 web/android/.gradle/
+
+# Recorded voices of real people: keep out of git unless everyone agreed to publish them
+eval/clips/
+eval/labels.csv
