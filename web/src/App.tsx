@@ -8,11 +8,21 @@ import { FlipScreen, SettingsSheet } from "./components/Overlays";
 import { usePrefs, useMedia } from "./lib/prefs";
 import { EASE, SNAP, useVoiceLevel, type LevelMode } from "./lib/motion";
 import { LehjaSocket, apiBase, type SocketState } from "./lib/socket";
+import { MicError, startMic, type Mic } from "./lib/mic";
 import type { Item, ReplyTone, ServerMsg, StatusMsg } from "./lib/types";
 
 const REPLY_VOICE = { warm: "a warm", neutral: "a plain", urgent: "an urgent" } as const;
-// Server errors that mean the mic is not (or no longer) streaming.
-const MIC_STOPPERS = new Set(["key_not_set", "stt_not_ready", "busy", "rate_limited"]);
+// Server errors that mean live captions are not (or no longer) running.
+// Every stt_* code (key rejected, bad request, provider unreachable) also stops the mic.
+const MIC_STOPPERS = new Set(["key_not_set", "stt_not_ready", "busy", "rate_limited", "session_limit"]);
+const stopsMic = (code: string) => MIC_STOPPERS.has(code) || code.startsWith("stt_");
+// The server says "Showing the demo instead" for these; the app keeps that promise.
+const FALLS_BACK_TO_DEMO = new Set(["stt_key_rejected", "stt_unavailable"]);
+
+const NO_LIVE = {
+  key_not_set: "Live captions need a speech key (SARVAM_API_KEY in .env). Play the demo to see Lehja work without one.",
+  off: "This server is in demo mode, so live captions are off. Play the demo instead.",
+} as const;
 
 type Flip = { text: string; tone: ReplyTone; key: string; note?: string };
 type Demo = { running: boolean; label: string; scenes: number; seen: number };
@@ -32,6 +42,7 @@ export default function App() {
   const [voiceUntil, setVoiceUntil] = useState(0);
   const [demo, setDemo] = useState<Demo>({ running: false, label: "", scenes: 0, seen: 0 });
   const [listening, setListening] = useState(false);
+  const [micStarting, setMicStarting] = useState(false);
   const [notice, setNotice] = useState("");
   const [reply, setReply] = useState("");
   const [replyTone, setReplyTone] = useState<ReplyTone>("warm");
@@ -44,6 +55,35 @@ export default function App() {
   const socket = useRef<LehjaSocket | null>(null);
   const run = useRef(0);
   const partialRef = useRef("");
+  const mic = useRef<Mic | null>(null);
+  // Bumped on every stop, so a mic that finishes starting after the user
+  // pressed Stop (or the socket dropped) is closed instead of used.
+  const micRun = useRef(0);
+  // True once a real (mic) caption has been shown; the demo must not wipe those.
+  const heardLive = useRef(false);
+  // Keeps the "why" notice on screen when the app starts the demo by itself.
+  const keepNotice = useRef(false);
+
+  const stopMic = useCallback((tellServer: boolean) => {
+    micRun.current++;
+    const m = mic.current;
+    mic.current = null;
+    if (m) void m.stop();
+    if (tellServer) socket.current?.send({ t: "mic_stop" });
+    setListening(false);
+    setMicStarting(false);
+    // The server gets a moment to send the last sentence as a final caption.
+    // Anything still half-heard after that would otherwise sit on screen as "speaking".
+    const left = partialRef.current;
+    if (left) {
+      window.setTimeout(() => {
+        if (partialRef.current === left) {
+          partialRef.current = "";
+          setPartial("");
+        }
+      }, 2500);
+    }
+  }, []);
 
   const onMessage = useCallback((m: ServerMsg) => {
     switch (m.t) {
@@ -56,6 +96,7 @@ export default function App() {
         setVoiceUntil(Date.now() + 900);
         break;
       case "caption_final": {
+        if (mic.current) heardLive.current = true;
         const fromPartial = partialRef.current !== "";
         partialRef.current = "";
         setPartial("");
@@ -75,7 +116,8 @@ export default function App() {
           run.current += 1;
           setItems([]);
           setPartial("");
-          setNotice("");
+          if (keepNotice.current) keepNotice.current = false;
+          else setNotice("");
           setDemo({ running: true, label: m.label, scenes: m.scenes ?? 0, seen: 0 });
         } else if (m.event === "scene") {
           setDemo((d) => ({ ...d, seen: d.seen + 1 }));
@@ -100,18 +142,37 @@ export default function App() {
         }
         break;
       case "error":
-        if (MIC_STOPPERS.has(m.code)) setListening(false);
+        if (stopsMic(m.code)) stopMic(false);
+        if (FALLS_BACK_TO_DEMO.has(m.code) && !heardLive.current) {
+          keepNotice.current = true;
+          socket.current?.send({ t: "demo_start", speed: 1 });
+        }
         setNotice(m.message);
         break;
     }
-  }, []);
+  }, [stopMic]);
+
+  const onSockState = useCallback(
+    (st: SocketState) => {
+      setSock(st);
+      // The live session lives on the connection. A new connection starts with no session.
+      if (st === "closed") {
+        if (mic.current) setNotice("Connection lost. Tap Listen to start again.");
+        stopMic(false);
+      }
+    },
+    [stopMic],
+  );
 
   useEffect(() => {
-    const s = new LehjaSocket({ onMessage, onState: setSock });
+    const s = new LehjaSocket({ onMessage, onState: onSockState });
     socket.current = s;
     s.connect();
-    return () => s.close();
-  }, [onMessage]);
+    return () => {
+      stopMic(false);
+      s.close();
+    };
+  }, [onMessage, onSockState, stopMic]);
 
   // Re-check "is someone speaking" shortly after the last caption event.
   useEffect(() => {
@@ -129,21 +190,57 @@ export default function App() {
 
   const voiceActive = phase === "speaking" || Date.now() < voiceUntil || partial !== "";
   const levelMode: LevelMode = voiceActive ? "voice" : listening ? "listening" : "idle";
-  const level = useVoiceLevel(levelMode, prefs.calm);
+  const micLevel = useCallback(() => mic.current?.level() ?? 0, []);
+  const level = useVoiceLevel(levelMode, prefs.calm, listening ? micLevel : undefined);
   const glow = useRef<HTMLDivElement>(null);
   useMotionValueEvent(level, "change", (v) => glow.current?.style.setProperty("--lvl", v.toFixed(3)));
 
-  const playDemo = () => socket.current?.send({ t: "demo_start", speed: 1 });
+  const playDemo = () => {
+    if (mic.current || micStarting) stopMic(true); // the demo and the mic would talk over each other
+    socket.current?.send({ t: "demo_start", speed: 1 });
+  };
   const stopDemo = () => socket.current?.send({ t: "demo_stop" });
   const toggleListen = () => {
     setNotice("");
-    if (listening) {
-      socket.current?.send({ t: "mic_stop" });
-      setListening(false);
-    } else {
-      socket.current?.send({ t: "mic_start" });
-      setListening(true);
+    if (listening || micStarting) {
+      stopMic(true);
+      return;
     }
+    // No point asking for the mic when the server cannot caption it.
+    if (status && status.stt !== "live") {
+      setNotice(status.stt === "key_not_set" ? NO_LIVE.key_not_set : NO_LIVE.off);
+      return;
+    }
+    if (sock !== "open") {
+      setNotice("Reconnecting to Lehja. Try again in a moment.");
+      return;
+    }
+    if (demo.running) stopDemo();
+    const runId = ++micRun.current;
+    setMicStarting(true);
+    // startMic must run inside this click: iOS only unlocks audio during a user gesture.
+    const onEnded = () => {
+      if (runId !== micRun.current) return;
+      stopMic(true);
+      setNotice("The microphone was disconnected. Tap Listen to start again.");
+    };
+    startMic((pcm) => socket.current?.sendAudio(pcm), onEnded).then(
+      (m) => {
+        if (runId !== micRun.current) {
+          void m.stop();
+          return;
+        }
+        mic.current = m;
+        socket.current?.send({ t: "mic_start" });
+        setMicStarting(false);
+        setListening(true);
+      },
+      (err: unknown) => {
+        if (runId !== micRun.current) return;
+        setMicStarting(false);
+        setNotice(err instanceof MicError ? err.message : "Could not start the microphone.");
+      },
+    );
   };
 
   const speakText = async (text: string, tone: ReplyTone): Promise<string | undefined> => {
@@ -183,15 +280,25 @@ export default function App() {
   const open = sock === "open";
   const chip = !open
     ? { cls: "is-wait", word: "Connecting" }
-    : listening
-      ? { cls: "is-rec", word: "Listening" }
-      : demo.running
-        ? { cls: "is-demo", word: "Playing demo" }
-        : isDemo
-          ? { cls: "is-demo", word: "Demo mode" }
-          : { cls: "is-ready", word: "Ready" };
+    : micStarting
+      ? { cls: "is-wait", word: "Starting mic" }
+      : listening
+        ? { cls: "is-rec", word: "Listening" }
+        : demo.running
+          ? { cls: "is-demo", word: "Playing demo" }
+          : isDemo
+            ? { cls: "is-demo", word: "Demo mode" }
+            : { cls: "is-ready", word: "Ready" };
   const orbState = voiceActive ? "voice" : listening ? "listening" : "idle";
-  const stateWord = voiceActive ? "Hearing someone" : listening ? "Listening" : demo.running ? "Demo is playing" : "Tap the orb to listen";
+  const stateWord = micStarting
+    ? "Asking for the mic…"
+    : voiceActive
+      ? "Hearing someone"
+      : listening
+        ? "Listening"
+        : demo.running
+          ? "Demo is playing"
+          : "Tap the orb to listen";
 
   const empty = (
     <div className="welcome">
@@ -236,7 +343,7 @@ export default function App() {
           </motion.button>
         )}
         <motion.button type="button" className="btn-quiet" onClick={toggleListen} disabled={!open} whileTap={{ scale: 0.97 }}>
-          Start listening
+          {micStarting ? "Starting the mic…" : listening ? "Stop listening" : "Start listening"}
         </motion.button>
       </motion.div>
       <p className="hint">Tell the people around you that Lehja is listening. Nothing is saved.</p>
@@ -358,7 +465,7 @@ export default function App() {
               level={level}
               orbState={orbState}
               stateWord={stateWord}
-              listen={{ listening, disabled: !open, onToggle: toggleListen }}
+              listen={{ listening: listening || micStarting, starting: micStarting, disabled: !open, onToggle: toggleListen }}
               lastSaid={lastSaid}
               onText={setReply}
               onTone={setReplyTone}

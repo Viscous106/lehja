@@ -7,6 +7,8 @@ import { LevelBars, Orb } from "./Orb";
 
 export interface ListenState {
   listening: boolean;
+  /** Waiting for mic permission. Pressing the button again cancels. */
+  starting?: boolean;
   disabled: boolean;
   onToggle: () => void;
 }
@@ -182,7 +184,8 @@ export function Composer(p: Props) {
       onClick={p.listen.onToggle}
       disabled={p.listen.disabled}
       aria-pressed={p.listen.listening}
-      aria-label={p.listen.listening ? "Stop listening" : "Start listening"}
+      aria-busy={p.listen.starting || undefined}
+      aria-label={p.listen.starting ? "Cancel starting the mic" : p.listen.listening ? "Stop listening" : "Start listening"}
       whileTap={{ scale: 0.94 }}
     >
       <Orb level={p.level} size={size} state={p.orbState} />
@@ -275,9 +278,10 @@ export function Composer(p: Props) {
           className={`listen ${p.listen.listening ? "is-on" : ""}`}
           onClick={p.listen.onToggle}
           disabled={p.listen.disabled}
+          aria-busy={p.listen.starting || undefined}
           whileTap={{ scale: 0.97 }}
         >
-          {p.listen.listening ? "Stop listening" : "Start listening"}
+          {p.listen.starting ? "Cancel" : p.listen.listening ? "Stop listening" : "Start listening"}
         </motion.button>
       </section>
 
