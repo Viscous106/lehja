@@ -20,12 +20,14 @@ function Studio() {
   const { gl, scene } = useThree();
   useEffect(() => {
     const pmrem = new THREE.PMREMGenerator(gl);
-    const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    const room = new RoomEnvironment();
+    const env = pmrem.fromScene(room, 0.04).texture;
     scene.environment = env;
     return () => {
       scene.environment = null;
       env.dispose();
       pmrem.dispose();
+      room.dispose();
     };
   }, [gl, scene]);
   return null;
@@ -37,10 +39,14 @@ function Ribbon({ drive }: { drive: Drive }) {
   const geo = useMemo(() => new THREE.PlaneGeometry(LEN, 0.46, SEG_X, SEG_Y), []);
   const base = useMemo(() => Float32Array.from(geo.attributes.position.array), [geo]);
   const voice = useRef(0);
+  useEffect(() => () => geo.dispose(), [geo]);
 
   useFrame(({ clock }) => {
     const t = clock.elapsedTime;
     const p = THREE.MathUtils.clamp(drive.progress, 0, 1);
+    const opacity = 1 - THREE.MathUtils.smoothstep(p, 0.45, 0.75);
+    if (mesh.current) mesh.current.visible = opacity > 0.001;
+    if (opacity <= 0.001) return; // scrolled past: nothing to draw, skip the vertex work
     voice.current += (drive.voice - voice.current) * 0.08;
     const calm = THREE.MathUtils.smoothstep(p, 0.15, 0.6);
     const amp = (1 - calm) * (0.18 + 0.95 * voice.current);
@@ -56,7 +62,7 @@ function Ribbon({ drive }: { drive: Drive }) {
     }
     geo.attributes.position.needsUpdate = true;
     geo.computeVertexNormals();
-    if (mat.current) mat.current.opacity = 1 - THREE.MathUtils.smoothstep(p, 0.45, 0.75);
+    if (mat.current) mat.current.opacity = opacity;
     if (mesh.current) mesh.current.position.y = THREE.MathUtils.lerp(-1.2, -0.4, calm);
   });
 

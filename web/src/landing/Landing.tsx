@@ -66,10 +66,12 @@ function Tag({ sound, mean, tone }: { sound: string; mean: string; tone: Tone })
 function LiveCaption({ video, drive }: { video: React.RefObject<HTMLVideoElement | null>; drive: Drive }) {
   const [state, setState] = useState<{ i: number; words: number; tag: boolean }>({ i: -1, words: 0, tag: false });
   useEffect(() => {
+    const v = video.current;
+    if (!v) return;
     let raf = 0;
+    // Only follow the film while it is actually playing (not paused, off screen, or still).
     const step = () => {
-      const v = video.current;
-      if (v) {
+      {
         const t = v.currentTime;
         const i = HERO_CUES.findIndex((c) => t >= c.s && t < c.e);
         if (i >= 0) {
@@ -85,8 +87,22 @@ function LiveCaption({ video, drive }: { video: React.RefObject<HTMLVideoElement
       }
       raf = requestAnimationFrame(step);
     };
-    raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
+    const start = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(step);
+    };
+    const stop = () => {
+      cancelAnimationFrame(raf);
+      drive.voice = 0.05;
+    };
+    v.addEventListener("playing", start);
+    v.addEventListener("pause", stop);
+    if (!v.paused) start();
+    return () => {
+      stop();
+      v.removeEventListener("playing", start);
+      v.removeEventListener("pause", stop);
+    };
   }, [video, drive]);
 
   if (state.i < 0) return null;
@@ -102,6 +118,51 @@ function LiveCaption({ video, drive }: { video: React.RefObject<HTMLVideoElement
       </p>
       <div className={`live-tag ${state.tag ? "is-on" : ""}`}>{state.tag && <Tag sound={c.sound} mean={c.mean} tone={c.tone} />}</div>
     </div>
+  );
+}
+
+function saveData(): boolean {
+  return !!(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
+}
+
+/**
+ * A muted looping film that only downloads once it is near the screen, plays
+ * while visible, and pauses when scrolled away or when the visitor pauses video.
+ */
+function AmbientVideo({ src, poster, play, label, vref }: { src: string; poster: string; play: boolean; label?: string; vref?: React.RefObject<HTMLVideoElement | null> }) {
+  const own = useRef<HTMLVideoElement>(null);
+  const ref = vref ?? own;
+  const [near, setNear] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const io = new IntersectionObserver(([e]) => setNear(e.isIntersecting), { rootMargin: "200px 0px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [ref]);
+  const active = near && play;
+  useEffect(() => {
+    if (active) setLoaded(true);
+  }, [active]);
+  useEffect(() => {
+    const v = ref.current;
+    if (!v || !loaded) return;
+    if (active) v.play().catch(() => undefined);
+    else v.pause();
+  }, [active, loaded, ref]);
+  return (
+    <video
+      ref={ref}
+      src={loaded ? src : undefined}
+      poster={poster}
+      muted
+      loop
+      playsInline
+      preload={loaded ? "auto" : "none"}
+      aria-hidden={label ? undefined : "true"}
+      aria-label={label}
+    />
   );
 }
 
@@ -145,15 +206,15 @@ function TwoReadings() {
           value={split}
           onChange={(e) => setSplit(Number(e.target.value))}
           aria-label="Slide between how it sounded and what it meant"
+          aria-valuetext={split <= 15 ? "Showing what it meant" : split >= 85 ? "Showing how it sounded" : "Showing both"}
         />
       </div>
-      <div className="reading-pick" role="tablist" aria-label="Example lines">
+      <div className="reading-pick" role="group" aria-label="Example lines">
         {READINGS.map((x, k) => (
           <button
             key={x.line}
             type="button"
-            role="tab"
-            aria-selected={k === i}
+            aria-pressed={k === i}
             className={k === i ? "is-on" : ""}
             onClick={() => {
               setI(k);
@@ -176,6 +237,8 @@ export default function Landing() {
   const [still] = useState(prefersReducedMotion);
   const [tall] = useState(() => window.matchMedia("(max-width: 720px) and (orientation: portrait)").matches);
   const [voice, setVoice] = useState<(typeof VOICES)[number]["id"]>("warm");
+  // Videos start on their posters for reduced motion or data saver; anyone can pause or play them.
+  const [playing, setPlaying] = useState(() => !still && !saveData());
 
   useGSAP(
     () => {
@@ -240,24 +303,24 @@ export default function Landing() {
         <a className="wordmark" href="/">
           Lehja
         </a>
-        <a className="nav-link" href={APP}>
-          Open the app
-        </a>
+        <div className="nav-right">
+          <button type="button" className="nav-link nav-pause" aria-pressed={!playing} onClick={() => setPlaying((p) => !p)}>
+            {playing ? "Pause video" : "Play video"}
+          </button>
+          <a className="nav-link" href={APP}>
+            Open the app
+          </a>
+        </div>
       </header>
 
       <section className="hero" aria-labelledby="hero-title">
         <div className="stage">
           <div className="film">
-            <video
-              ref={heroVideo}
+            <AmbientVideo
+              vref={heroVideo}
               src={tall ? "/media/hero-family-tall.mp4" : "/media/hero-family.mp4"}
               poster={tall ? "/media/hero-family-tall.jpg" : "/media/hero-family.jpg"}
-              autoPlay={!still}
-              muted
-              loop
-              playsInline
-              preload="auto"
-              aria-hidden="true"
+              play={playing}
             />
             <span className="film-scrim" aria-hidden="true" />
             <span className="film-note">Illustrative scene</span>
@@ -292,7 +355,7 @@ export default function Landing() {
 
       <section className="readings" id="readings" aria-labelledby="readings-title">
         <div className="readings-film" aria-hidden="true">
-          <video src="/media/market.mp4" poster="/media/market.jpg" autoPlay={!still} muted loop playsInline preload="none" />
+          <AmbientVideo src="/media/market.mp4" poster="/media/market.jpg" play={playing} />
         </div>
         <div className="readings-body">
           <h2 id="readings-title" className="reveal">
@@ -312,15 +375,11 @@ export default function Landing() {
         </div>
         <div className="window-wrap">
           <figure className="window">
-            <video
+            <AmbientVideo
               src="/media/app-demo.mp4"
               poster="/media/app-demo.jpg"
-              autoPlay={!still}
-              muted
-              loop
-              playsInline
-              preload="none"
-              aria-label="Screen recording of the Lehja app playing its demo conversation"
+              play={playing}
+              label="Screen recording of the Lehja app playing its demo conversation"
             />
           </figure>
         </div>
@@ -328,20 +387,19 @@ export default function Landing() {
 
       <section className="voices" aria-labelledby="voices-title">
         <div className="reply-film" aria-hidden="true">
-          <video src="/media/grandma.mp4" poster="/media/grandma.jpg" autoPlay={!still} muted loop playsInline preload="none" />
+          <AmbientVideo src="/media/grandma.mp4" poster="/media/grandma.jpg" play={playing} />
         </div>
         <div className="voices-card">
           <h2 id="voices-title" className="reveal">
             Answer back in the tone you mean.
           </h2>
           <p className="section-lede reveal">Type a reply, or say it with Wispr Flow. Lehja speaks it in the voice you pick, or shows it big.</p>
-          <div className="voice-row reveal" role="radiogroup" aria-label="Reply voice">
+          <div className="voice-row reveal" role="group" aria-label="Reply voice">
             {VOICES.map((v) => (
               <button
                 key={v.id}
                 type="button"
-                role="radio"
-                aria-checked={voice === v.id}
+                aria-pressed={voice === v.id}
                 className={`voice voice-${v.id} ${voice === v.id ? "is-on" : ""}`}
                 onClick={() => setVoice(v.id)}
               >
