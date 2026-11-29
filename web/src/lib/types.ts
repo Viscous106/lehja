@@ -47,7 +47,7 @@ export interface ToneMsg {
 }
 
 export type DemoMsg =
-  | { t: "demo"; event: "start"; label: string }
+  | { t: "demo"; event: "start"; label: string; scenes?: number }
   | { t: "demo"; event: "scene"; title: string; note: string }
   | { t: "demo"; event: "reply"; text: string; tone: ReplyTone }
   | { t: "demo"; event: "audio"; id: number; src: string }
@@ -63,6 +63,6 @@ export type ServerMsg = StatusMsg | PartialMsg | FinalMsg | ToneMsg | DemoMsg | 
 
 // What the conversation view renders.
 export type Item =
-  | { kind: "caption"; key: string; id: number; text: string; tone?: ToneMsg }
+  | { kind: "caption"; key: string; id: number; text: string; at: number; tone?: ToneMsg; fromPartial?: boolean }
   | { kind: "scene"; key: string; title: string; note: string }
-  | { kind: "reply"; key: string; text: string; tone: ReplyTone; note?: string };
+  | { kind: "reply"; key: string; text: string; tone: ReplyTone; at: number; note?: string; mine?: boolean };

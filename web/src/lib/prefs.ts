@@ -1,27 +1,33 @@
 import { useEffect, useState } from "react";
 
-export type TextSize = "s" | "m" | "l" | "xl";
+/** Caption size steps, in px: 22 / 28 / 34 / 40 / 48. */
+export const SIZE_STEPS = [22, 28, 34, 40, 48] as const;
+export type SizeStep = 0 | 1 | 2 | 3 | 4;
 
 export interface Prefs {
-  size: TextSize;
+  size: SizeStep;
   tone: boolean;
   emoji: boolean;
   dark: boolean;
   reasons: boolean;
+  calm: boolean;
 }
 
-const DEFAULTS: Prefs = { size: "m", tone: true, emoji: false, dark: false, reasons: false };
-const KEY = "lehja.prefs.v1";
+const DEFAULTS: Prefs = { size: 1, tone: true, emoji: false, dark: false, reasons: false, calm: false };
+const KEY = "lehja.prefs.v2";
 
 function read(): Prefs {
   try {
     const raw = window.localStorage.getItem(KEY);
-    if (raw) return { ...DEFAULTS, ...(JSON.parse(raw) as Partial<Prefs>) };
+    if (raw) {
+      const p = { ...DEFAULTS, ...(JSON.parse(raw) as Partial<Prefs>) };
+      if (!Number.isInteger(p.size) || p.size < 0 || p.size > 4) p.size = DEFAULTS.size;
+      return p;
+    }
   } catch {
     // Private windows can block storage; defaults are fine.
   }
-  const dark = window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
-  return { ...DEFAULTS, dark };
+  return DEFAULTS;
 }
 
 export function usePrefs(): [Prefs, (p: Partial<Prefs>) => void] {
@@ -32,8 +38,21 @@ export function usePrefs(): [Prefs, (p: Partial<Prefs>) => void] {
     } catch {
       // ignore
     }
-    document.documentElement.dataset.theme = prefs.dark ? "dark" : "light";
-    document.documentElement.dataset.size = prefs.size;
+    const root = document.documentElement;
+    root.dataset.theme = prefs.dark ? "dark" : "light";
+    root.style.setProperty("--cap", `${SIZE_STEPS[prefs.size] / 16}rem`);
   }, [prefs]);
   return [prefs, (p) => setPrefs((cur) => ({ ...cur, ...p }))];
+}
+
+/** True while the viewport matches the query; follows resizes. */
+export function useMedia(query: string): boolean {
+  const [on, setOn] = useState(() => window.matchMedia?.(query).matches ?? false);
+  useEffect(() => {
+    const m = window.matchMedia(query);
+    const fn = () => setOn(m.matches);
+    m.addEventListener("change", fn);
+    return () => m.removeEventListener("change", fn);
+  }, [query]);
+  return on;
 }
