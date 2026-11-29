@@ -137,12 +137,13 @@ export default function App() {
         } else if (m.event === "audio") {
           new Audio(`${apiBase()}${m.src}`).play().catch(() => undefined);
         } else {
-          setPartial("");
+          // "stopped" can arrive just after the mic started; keep a live half-line.
+          if (!mic.current) setPartial("");
           setDemo((d) => ({ ...d, running: false }));
         }
         break;
       case "error":
-        if (stopsMic(m.code)) stopMic(false);
+        if (stopsMic(m.code)) stopMic(true); // mic_stop is harmless if the server already ended it
         if (FALLS_BACK_TO_DEMO.has(m.code) && !heardLive.current) {
           keepNotice.current = true;
           socket.current?.send({ t: "demo_start", speed: 1 });
