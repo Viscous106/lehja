@@ -20,13 +20,14 @@ interface FlipProps {
   tone: ReplyTone;
   layoutKey: string;
   note?: string;
+  speaking: boolean;
   onReadAloud: () => void;
   onClose: () => void;
 }
 
 /** The reply, huge and plain, for the hearing person to read.
  * "Turn for them" spins it round for someone across the table. */
-export function FlipScreen({ text, tone, layoutKey, note, onReadAloud, onClose }: FlipProps) {
+export function FlipScreen({ text, tone, layoutKey, note, speaking, onReadAloud, onClose }: FlipProps) {
   const close = useRef<HTMLButtonElement>(null);
   const [turned, setTurned] = useState(false);
   useEscape(onClose);
@@ -53,9 +54,9 @@ export function FlipScreen({ text, tone, layoutKey, note, onReadAloud, onClose }
         </motion.p>
         {note && <p className="flip-note">{note}</p>}
         <div className="flip-actions">
-          <button type="button" className="btn-quiet big" onClick={onReadAloud}>
+          <button type="button" className="btn-quiet big" onClick={onReadAloud} disabled={speaking} aria-busy={speaking || undefined}>
             <IconSpeak />
-            <span>Read aloud</span>
+            <span>{speaking ? "Speaking…" : "Read aloud"}</span>
           </button>
           <button type="button" className="btn-quiet big" onClick={() => setTurned((t) => !t)} aria-pressed={turned}>
             <span>Turn for them</span>

@@ -10,6 +10,10 @@ interface Props {
   partial: string;
   prefs: Prefs;
   onShowBig: (text: string, tone: ReplyTone, key: string) => void;
+  /** Replies whose audio is kept in the browser and can be played again. */
+  voiced: ReadonlySet<string>;
+  onReplay: (key: string) => void;
+  busy: boolean;
   empty: React.ReactNode;
 }
 
@@ -42,7 +46,7 @@ function PartialWords({ text }: { text: string }) {
   );
 }
 
-export function Conversation({ items, partial, prefs, onShowBig, empty }: Props) {
+export function Conversation({ items, partial, prefs, onShowBig, voiced, onReplay, busy, empty }: Props) {
   const end = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
@@ -89,9 +93,16 @@ export function Conversation({ items, partial, prefs, onShowBig, empty }: Props)
                     <time>{clock.format(it.at)}</time>
                   </p>
                   <p className="caption">{it.text}</p>
-                  <button type="button" className="text-btn" onClick={() => onShowBig(it.text, it.tone, it.key)}>
-                    Show it big
-                  </button>
+                  <div className="reply-actions">
+                    <button type="button" className="text-btn" onClick={() => onShowBig(it.text, it.tone, it.key)}>
+                      Show it big
+                    </button>
+                    {voiced.has(it.key) && (
+                      <button type="button" className="text-btn" onClick={() => onReplay(it.key)} disabled={busy}>
+                        Play again
+                      </button>
+                    )}
+                  </div>
                   {it.note && <p className="line-note">{it.note}</p>}
                 </motion.article>
               );
