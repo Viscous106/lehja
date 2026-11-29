@@ -8,7 +8,7 @@ RUN npm run build
 
 # Stage 2: Python serves the API and the built web app on one port.
 FROM python:3.12-slim
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 NUMBA_CACHE_DIR=/tmp/numba
 WORKDIR /app
 COPY api/requirements.txt ./
 RUN pip install -r requirements.txt
