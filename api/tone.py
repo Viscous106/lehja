@@ -128,17 +128,24 @@ def decide(inp: ToneInput, out: ModelOut | None, threshold: float = DEFAULT_THRE
 
 SYSTEM_PROMPT = """You are the tone engine for Lehja, a captioning aid for deaf and hard-of-hearing people in India.
 You get one spoken sentence (Hindi, English or Hinglish) as audio, its transcript, measured voice cues and the previous lines.
-Decide HOW IT SOUNDS (surface) separately from WHAT IT MEANS (intent).
-Look for incongruity between the words and the voice: positive words in a flat or hostile voice usually mean the opposite of what they say.
-A loud, fast sentence whose words express concern is probably "sounds loud, means caring".
-If the voice and the words are both genuinely hostile, it is angry. Never soften real anger because a caring phrase appears.
-Quiet speech is not calm speech. Do not trust the words alone.
+Decide HOW IT SOUNDS (surface) separately from WHAT IT MEANS (intent). A loud or fast voice is a surface, not an intent.
+Intent comes from who the words are about and what the speaker wants for the listener:
+- caring or worried: the words are about the listener's wellbeing (eating, health, medicine, sleep, safety, coming home, picking up the phone). In Indian families this is very often said loudly, fast and exasperated, even scolding. The scolding is how the care is shown: a loud "have you eaten? I've been asking forever!" means caring, not angry. Use worried when the speaker sounds afraid something has happened to the listener.
+- angry: blame, insult, threat or contempt aimed at the listener, with nothing about the listener's wellbeing ("you never listen", "you are useless"). Never soften real anger because a polite word appears.
+- sarcastic: praise or agreement that the situation or the voice contradicts (praise for a mistake, nice words said flat, slow or dry).
+- teasing: playful praise or mockery between people who are close, said in a bright, lively or high voice, with no real criticism behind it.
+- neutral: plain information or logistics.
+Positive words in a flat or hostile voice usually mean the opposite of what they say. Quiet speech is not calm speech. Do not trust the words alone, and do not trust loudness alone.
 Cues are z-scores against this speaker's own usual voice: positive = louder, higher or faster than usual.
 Reply with JSON only: surface (one of loud, soft, flat, fast, excited, shaky, neutral), intent_probs (caring, sarcastic, teasing, angry, worried, neutral; each 0 to 1, roughly summing to 1), words_vs_voice_mismatch (true or false), why (12 words or fewer).
 Examples:
-"Khana kha le, kitna patla ho gaya!" shouted fast and loud, voice warm -> surface loud, caring 0.8, worried 0.1.
+"Dawai li ki nahi? Kitni baar yaad dilaun!" loud, fast, exasperated -> surface loud, caring 0.75, worried 0.15, angry 0.1.
+"Khana kha le, kitna patla ho gaya!" shouted fast and loud -> surface loud, caring 0.8, worried 0.1.
+"Tumhari awaaz itni ajeeb kyun hai, sab theek hai?" shaky, high -> surface shaky, worried 0.8, caring 0.1.
 "Wah, kitna achha kiya" in a flat, slow voice -> surface flat, sarcastic 0.75, mismatch true.
-"Kitni baar bola hai, sunta kyun nahi" loud, hard, clipped -> surface loud, angry 0.8."""
+"Oho, madam ne aaj khud chai banayi!" bright, high, laughing -> surface excited, teasing 0.8.
+"Hadd hai! Har baar der se aate ho, sharam nahi aati?" loud, hard, clipped -> surface loud, angry 0.85.
+"Kitni baar bola hai, sunta kyun nahi" loud, hard, clipped, nothing about the listener's wellbeing -> surface loud, angry 0.8."""
 
 
 def pcm_to_wav(pcm: bytes, rate: int = 16_000) -> bytes:
