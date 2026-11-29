@@ -27,6 +27,7 @@ const NO_LIVE = {
 } as const;
 
 type Flip = { text: string; tone: ReplyTone; key: string; note?: string };
+type Clip = { url: string; text: string; tone: ReplyTone };
 
 // Keep the spoken audio of the last few replies in the browser: the server
 // forgets it after five minutes, and replaying should not cost another voice call.
@@ -72,7 +73,10 @@ export default function App() {
   const heardLive = useRef(false);
   // Keeps the "why" notice on screen when the app starts the demo by itself.
   const keepNotice = useRef(false);
-  const clips = useRef(new Map<string, string>());
+  // key -> the reply's audio plus its words, so replay works even after the demo clears the screen.
+  const clips = useRef(new Map<string, Clip>());
+  const speechRun = useRef(0);
+  const idleTimer = useRef(0);
   const [voiced, setVoiced] = useState<ReadonlySet<string>>(new Set());
   const [player] = useState(
     () =>
@@ -225,7 +229,10 @@ export default function App() {
     if (mic.current || micStarting) stopMic(true); // the demo and the mic would talk over each other
     socket.current?.send({ t: "demo_start", speed: 1 });
   };
-  const stopDemo = () => socket.current?.send({ t: "demo_stop" });
+  const stopDemo = () => {
+    player.stop(); // a demo voice clip may be mid-sentence
+    socket.current?.send({ t: "demo_stop" });
+  };
   const toggleListen = () => {
     setNotice("");
     if (listening || micStarting) {
@@ -297,25 +304,33 @@ export default function App() {
     }
   };
 
-  const remember = (key: string, url: string) => {
+  const remember = (key: string, clip: Clip) => {
     const map = clips.current;
-    map.set(key, url);
-    while (map.size > KEEP_CLIPS) {
-      const [oldKey, oldUrl] = map.entries().next().value as [string, string];
-      URL.revokeObjectURL(oldUrl);
-      map.delete(oldKey);
+    const prev = map.get(key);
+    if (prev && prev.url !== clip.url && prev.url !== player.current) URL.revokeObjectURL(prev.url);
+    map.delete(key); // re-insert so the map stays in least-recently-used order
+    map.set(key, clip);
+    for (const [k, c] of map) {
+      if (map.size <= KEEP_CLIPS) break;
+      if (c.url === player.current) continue; // never pull audio out from under the player
+      URL.revokeObjectURL(c.url);
+      map.delete(k);
     }
     setVoiced(new Set(map.keys()));
   };
 
-  /** Speaks one reply. `key` "draft" is never cached: the text may still change. */
+  /** Speaks one reply. `key` "draft" (Show big on unsent text) is never cached: the text may still change. */
   const say = async (key: string, text: string, tone: ReplyTone): Promise<string | undefined> => {
-    let url = clips.current.get(key);
-    if (!url) {
+    const hit = clips.current.get(key);
+    let url: string;
+    if (hit) {
+      url = hit.url;
+      remember(key, hit); // mark as recently used
+    } else {
       const got = await fetchVoice(text, tone);
       if ("note" in got) return got.note;
       url = got.url;
-      if (key !== "draft") remember(key, url);
+      if (key !== "draft") remember(key, { url, text, tone });
     }
     const res = await player.play(url);
     if (key === "draft") URL.revokeObjectURL(url);
@@ -325,19 +340,26 @@ export default function App() {
   };
 
   const runSpeech = async (key: string, text: string, tone: ReplyTone) => {
+    const id = ++speechRun.current;
+    window.clearTimeout(idleTimer.current);
     setPhase("speaking");
     // Hold "speaking" at least briefly so a fast failure still reads as an attempt.
     const [note] = await Promise.all([say(key, text, tone), new Promise((r) => setTimeout(r, 600))]);
-    setPhase("done");
-    window.setTimeout(() => setPhase("idle"), 1400);
+    // If a newer speech started meanwhile, it owns the phase; this one must not end it.
+    if (id === speechRun.current) {
+      setPhase("done");
+      idleTimer.current = window.setTimeout(() => setPhase("idle"), 1400);
+    }
     return note;
   };
 
   const replay = (key: string) => {
-    const it = items.find((x) => x.kind === "reply" && x.key === key);
-    if (!it || it.kind !== "reply" || phase === "speaking") return;
+    const clip = clips.current.get(key);
+    if (!clip || phase === "speaking") return;
     player.prime();
-    void runSpeech(key, it.text, it.tone).then((note) => note && setFlip({ text: it.text, tone: it.tone, key, note }));
+    void runSpeech(key, clip.text, clip.tone).then(
+      (note) => note && setFlip({ text: clip.text, tone: clip.tone, key, note }),
+    );
   };
 
   const speak = async () => {
@@ -571,7 +593,8 @@ export default function App() {
                   if (phase === "speaking") return;
                   player.prime();
                   const note = await runSpeech(flip.key, flip.text, flip.tone);
-                  setFlip((f) => (f ? { ...f, note } : f));
+                  const key = flip.key;
+                  setFlip((f) => (f && f.key === key ? { ...f, note } : f));
                 }}
                 onClose={() => setFlip(null)}
               />

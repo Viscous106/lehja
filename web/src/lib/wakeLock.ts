@@ -8,14 +8,19 @@ export function useWakeLock(active: boolean): void {
     if (!active || !wl) return;
     let lock: WakeLockSentinel | null = null;
     let cancelled = false;
+    let pending = false;
     const take = () => {
-      if (document.visibilityState !== "visible" || (lock && !lock.released)) return;
+      if (pending || document.visibilityState !== "visible" || (lock && !lock.released)) return;
+      pending = true;
       wl.request("screen").then(
         (l) => {
+          pending = false;
           if (cancelled) void l.release();
           else lock = l;
         },
-        () => undefined, // low battery mode or not allowed: the app still works, the screen may dim
+        () => {
+          pending = false; // low battery mode or not allowed: the app still works, the screen may dim
+        },
       );
     };
     take();

@@ -1,6 +1,6 @@
 // The reply player with a fake <audio> element: results, hooks, and one clip at a time.
 // Run: npm test
-import { test } from "node:test";
+import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 
 class FakeAudio {
@@ -9,6 +9,8 @@ class FakeAudio {
   constructor() {
     this.src = "";
     this.paused = true;
+    this.ended = false;
+    this.currentTime = 0;
     FakeAudio.last = this;
   }
   play() {
@@ -83,4 +85,46 @@ test("a broken file reports failed", async () => {
   FakeAudio.mode = "broken";
   const { p } = make();
   assert.equal(await p.play("a.mp3"), "failed");
+});
+
+test("a pause from outside (call, lock screen) ends the clip instead of hanging", async () => {
+  FakeAudio.mode = "ok";
+  mock.timers.enable({ apis: ["setInterval"] });
+  try {
+    const { p, calls, el } = make();
+    const r = p.play("a.mp3");
+    el.currentTime = 0.4;
+    mock.timers.tick(500);
+    el.paused = true; // the OS paused it; no "ended" event
+    mock.timers.tick(500);
+    assert.equal(await r, "stopped");
+    assert.deepEqual(calls, ["start", "end"]);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("a clip that never moves is reported as failed", async () => {
+  FakeAudio.mode = "ok";
+  mock.timers.enable({ apis: ["setInterval"] });
+  try {
+    const { p } = make();
+    const r = p.play("a.mp3");
+    mock.timers.tick(9000);
+    assert.equal(await r, "failed");
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("a failed unlock is tried again on the next tap", async () => {
+  FakeAudio.mode = "blocked";
+  const { p, el } = make();
+  let tries = 0;
+  const orig = el.play.bind(el);
+  el.play = () => (tries++, orig());
+  p.prime();
+  await Promise.resolve();
+  p.prime();
+  assert.equal(tries, 2);
 });
