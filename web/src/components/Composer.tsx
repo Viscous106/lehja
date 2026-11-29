@@ -143,7 +143,7 @@ function Field({ p, rows, autoFocus }: { p: Props; rows: number; autoFocus?: boo
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.shiftKey) {
             e.preventDefault();
-            if (p.text.trim()) p.onSpeak();
+            if (p.text.trim() && p.phase !== "speaking") p.onSpeak();
           }
         }}
       />
@@ -172,7 +172,7 @@ export function Composer(p: Props) {
   const [open, setOpen] = useState(false);
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (p.text.trim()) p.onSpeak();
+    if (p.text.trim() && p.phase !== "speaking") p.onSpeak();
   };
 
   const orbButton = (size: number) => (

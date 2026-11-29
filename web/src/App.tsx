@@ -107,7 +107,19 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const s = new LehjaSocket({ onMessage, onState: setSock });
+    const s = new LehjaSocket({
+      onMessage,
+      onState: (st) => {
+        setSock(st);
+        // The server ends the mic and the demo when the connection drops, without a message.
+        if (st === "closed") {
+          setListening(false);
+          setPartial("");
+          partialRef.current = "";
+          setDemo((d) => (d.running ? { ...d, running: false } : d));
+        }
+      },
+    });
     socket.current = s;
     s.connect();
     return () => s.close();
@@ -282,7 +294,8 @@ export default function App() {
 
           <AnimatePresence initial={false}>
             {status && isDemo && items.length > 0 && (
-              <motion.div
+              <motion.section
+                aria-label="Demo"
                 className="demo-card glass-bar"
                 initial={{ opacity: 0, height: 0 }}
                 animate={{ opacity: 1, height: "auto" }}
@@ -295,7 +308,15 @@ export default function App() {
                     <p className="demo-sub">{demo.label || "Sample voices, nothing is recorded."}</p>
                   </div>
                   {demo.scenes > 0 && (
-                    <div className="demo-progress" aria-label={`Scene ${demo.seen} of ${demo.scenes}`}>
+                    <div
+                      className="demo-progress"
+                      role="progressbar"
+                      aria-label="Demo progress"
+                      aria-valuemin={0}
+                      aria-valuemax={demo.scenes}
+                      aria-valuenow={demo.seen}
+                      aria-valuetext={`Scene ${demo.seen} of ${demo.scenes}`}
+                    >
                       {Array.from({ length: demo.scenes }, (_, i) => (
                         <span key={i} className="seg-track">
                           <motion.span
@@ -320,7 +341,7 @@ export default function App() {
                     </motion.button>
                   )}
                 </div>
-              </motion.div>
+              </motion.section>
             )}
           </AnimatePresence>
 

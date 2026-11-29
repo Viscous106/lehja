@@ -7,12 +7,35 @@ import { IconClose, IconSpeak } from "./Icons";
 
 const SAID = { warm: "said warmly", neutral: "said plainly", urgent: "said urgently" } as const;
 
-function useEscape(onClose: () => void) {
+const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])';
+
+/** Modal behaviour: Escape closes, Tab stays inside the dialog, and focus
+ *  goes back to whatever opened it when it closes. */
+function useDialog(box: React.RefObject<HTMLElement | null>, onClose: () => void) {
   useEffect(() => {
-    const fn = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const opener = document.activeElement as HTMLElement | null;
+    const fn = (e: KeyboardEvent) => {
+      if (e.key === "Escape") return onClose();
+      if (e.key !== "Tab" || !box.current) return;
+      const els = [...box.current.querySelectorAll<HTMLElement>(FOCUSABLE)];
+      if (els.length === 0) return;
+      const first = els[0];
+      const last = els[els.length - 1];
+      const inside = box.current.contains(document.activeElement);
+      if (e.shiftKey && (document.activeElement === first || !inside)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (document.activeElement === last || !inside)) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
     window.addEventListener("keydown", fn);
-    return () => window.removeEventListener("keydown", fn);
-  }, [onClose]);
+    return () => {
+      window.removeEventListener("keydown", fn);
+      if (opener?.isConnected) opener.focus();
+    };
+  }, [box, onClose]);
 }
 
 interface FlipProps {
@@ -28,8 +51,9 @@ interface FlipProps {
  * "Turn for them" spins it round for someone across the table. */
 export function FlipScreen({ text, tone, layoutKey, note, onReadAloud, onClose }: FlipProps) {
   const close = useRef<HTMLButtonElement>(null);
+  const box = useRef<HTMLDivElement>(null);
   const [turned, setTurned] = useState(false);
-  useEscape(onClose);
+  useDialog(box, onClose);
   useEffect(() => close.current?.focus(), []);
   return (
     <motion.div
@@ -40,6 +64,7 @@ export function FlipScreen({ text, tone, layoutKey, note, onReadAloud, onClose }
       transition={{ duration: 0.2 }}
     >
       <motion.div
+        ref={box}
         className="flip"
         role="dialog"
         aria-modal="true"
@@ -48,7 +73,7 @@ export function FlipScreen({ text, tone, layoutKey, note, onReadAloud, onClose }
         transition={{ duration: 0.38, ease: EASE }}
       >
         <p className="flip-tone">{SAID[tone]}</p>
-        <motion.p className="flip-text" animate={{ rotate: turned ? 180 : 0 }} transition={SOFT}>
+        <motion.p className={`flip-text ${text.length > 90 ? "is-long" : ""}`} animate={{ rotate: turned ? 180 : 0 }} transition={SOFT}>
           {text}
         </motion.p>
         {note && <p className="flip-note">{note}</p>}
@@ -78,7 +103,8 @@ interface SettingsProps {
 
 export function SettingsSheet({ prefs, wide, set, onClose }: SettingsProps) {
   const first = useRef<HTMLButtonElement>(null);
-  useEscape(onClose);
+  const box = useRef<HTMLElement>(null);
+  useDialog(box, onClose);
   useEffect(() => first.current?.focus(), []);
   const motionProps = wide
     ? { initial: { x: "100%" }, animate: { x: 0 }, exit: { x: "100%" } }
@@ -96,6 +122,7 @@ export function SettingsSheet({ prefs, wide, set, onClose }: SettingsProps) {
   return (
     <motion.div className="scrim" onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
       <motion.aside
+        ref={box}
         className="sheet"
         role="dialog"
         aria-modal="true"
