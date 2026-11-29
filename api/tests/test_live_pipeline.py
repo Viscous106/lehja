@@ -196,7 +196,19 @@ def test_session_time_limit_ends_the_session(client):
         assert until(ws, lambda m: m["t"] == "error")[-1]["code"] == "session_limit"
         ws.send_text(json.dumps({"t": "ping"}))
         assert ws.receive_json() == {"t": "pong"}
-        assert client.get("/stats").json()["active_live"] == 0
+        # The slot is freed once the provider connection has really closed (up to the 2 s stop wait).
+        assert free_within(client, 3.0)
+
+
+def free_within(client, secs: float) -> bool:
+    import time
+
+    end = time.monotonic() + secs
+    while time.monotonic() < end:
+        if client.get("/stats").json()["active_live"] == 0:
+            return True
+        time.sleep(0.05)
+    return False
 
 
 def test_stats_hold_counts_and_timings_never_text(client, baseline_ready):

@@ -151,6 +151,7 @@ class Conn:
         self.session: LiveSession | None = None
         self.limit: asyncio.Task | None = None
         self.force_demo = False  # set when the speech provider failed for good on this socket
+        self.bg: set[asyncio.Task] = set()  # fire-and-forget teardown tasks, kept so they are not collected
 
     async def send(self, msg: dict) -> None:
         async with self.lock:
@@ -168,11 +169,23 @@ class Conn:
             self.limit.cancel()
         self.limit = None
 
-    async def stop_live(self) -> None:
+    async def stop_live(self, only: LiveSession | None = None) -> None:
+        """Stop the live session. With ``only``, do nothing unless that session is still current
+        (a late teardown must never stop a newer session the user just started)."""
+        if only is not None and self.session is not only:
+            return
         session, self.session = self.session, None
-        self.release_live()
-        if session:
-            await session.stop()
+        try:
+            if session:
+                await session.stop()
+        finally:
+            # Free the slot only once the provider connection is really closed.
+            self.release_live()
+
+    def stop_live_later(self, only: LiveSession | None) -> None:
+        task = asyncio.create_task(self.stop_live(only))
+        self.bg.add(task)
+        task.add_done_callback(self.bg.discard)
 
     def stop_demo(self) -> None:
         if self.demo and not self.demo.done():
@@ -215,15 +228,17 @@ async def start_live(conn: Conn, ip: str) -> None:
 
     async def fallback(code: str, message: str) -> None:
         conn.force_demo = True
-        await conn.error(code, message)
-        st = settings.status()
-        st.update(mode="demo", stt="off", demo_available=app.state.script is not None)
-        await conn.send(st)
-        asyncio.create_task(conn.stop_live())  # not awaited here: the relay task is the caller
+        conn.stop_live_later(conn.session)  # not awaited here: the relay task is the caller
+        with contextlib.suppress(Exception):  # the browser may already be gone
+            await conn.error(code, message)
+            st = settings.status()
+            st.update(mode="demo", stt="off", demo_available=app.state.script is not None)
+            await conn.send(st)
 
     async def stopped(code: str, message: str) -> None:
-        await conn.error(code, message)
-        asyncio.create_task(conn.stop_live())
+        conn.stop_live_later(conn.session)
+        with contextlib.suppress(Exception):
+            await conn.error(code, message)
 
     job = ToneJob(prov.tone_model, threshold=settings.tone_threshold, on_timing=hub.stats.tone_ms.append)
     conn.session = LiveSession(conn, prov.stt_factory, job, fallback)
@@ -293,9 +308,11 @@ async def ws_endpoint(ws: WebSocket):
     except WebSocketDisconnect:
         pass
     finally:
-        conn.stop_demo()
-        await conn.stop_live()
-        hub.close()
+        try:
+            conn.stop_demo()
+            await conn.stop_live()
+        finally:
+            hub.close()  # always, so the open-socket count can't drift
 
 
 if (settings.fixtures_dir / "audio").is_dir():

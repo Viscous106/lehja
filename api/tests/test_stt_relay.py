@@ -213,10 +213,20 @@ def test_unknown_close_and_surprise_exception_are_retried():
     assert run(relay(FakeFactory(Boom()), rec2).run()) == "demo" and rec2.sleeps == [1.0, 2.0, 4.0]
 
 
+def minute_clock():
+    """Each reading is 61 s later: every connection looks like it ran past Sarvam's 60 s idle limit."""
+    t = [0.0]
+
+    def clock():
+        t[0] += 61.0
+        return t[0]
+    return clock
+
+
 def test_1008_idle_timeout_reconnects_without_backoff_or_failure_count():
     rec = Rec()
     f = FakeFactory(FakeConn([SttClosed(1008)]), FakeConn([SttClosed(1008)]), FakeConn([SttFinal("ok")]))
-    r = relay(f, rec)
+    r = relay(f, rec, clock=minute_clock())
 
     async def go():
         r.start()
@@ -225,6 +235,35 @@ def test_1008_idle_timeout_reconnects_without_backoff_or_failure_count():
 
     run(go())
     assert f.connects == 3 and rec.sleeps == [] and rec.finals == ["ok"]
+
+
+def test_1008_right_after_connecting_waits_instead_of_spinning():
+    rec = Rec()
+    f = FakeFactory(FakeConn([SttClosed(1008)]), FakeConn([SttClosed(1008)]), FakeConn([SttFinal("ok")]))
+    r = relay(f, rec)  # real clock: each connection closes at once
+
+    async def go():
+        r.start()
+        await asyncio.sleep(0.05)
+        await r.stop()
+
+    run(go())
+    assert f.connects == 3 and rec.sleeps == [1.0, 1.0] and rec.fallback == []
+
+
+def test_a_long_healthy_connection_resets_the_retry_count():
+    rec = Rec()
+    # Three drops, but each after a long working stretch: never falls back to the demo.
+    f = FakeFactory(*[FakeConn([SttClosed(1011)]) for _ in range(5)], FakeConn([SttFinal("still live")]))
+    r = relay(f, rec, clock=minute_clock())
+
+    async def go():
+        r.start()
+        await asyncio.sleep(0.1)
+        await r.stop()
+
+    run(go())
+    assert rec.fallback == [] and rec.sleeps == [1.0] * 5 and rec.finals == ["still live"]
 
 
 # ---- keep-alive while the mic is muted
@@ -278,3 +317,50 @@ def test_close_code_mapping():
     assert close_code_of(E()) == 1011 and close_code_of(E2()) == 1003
     assert closed_from_exception(E3()).code == 1003
     assert closed_from_exception(ValueError()).code == 1006
+
+
+# ---- Sarvam error events -> close codes
+
+class _Msg:
+    def __init__(self, **kw):
+        self.__dict__.update(kw)
+
+
+class _FakeSarvamWs:
+    def __init__(self, *msgs):
+        self.msgs = list(msgs)
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        if not self.msgs:
+            raise StopAsyncIteration
+        return self.msgs.pop(0)
+
+
+def _close_code_for(**err):
+    from stt import _SarvamConn
+
+    conn = _SarvamConn(_FakeSarvamWs(_Msg(event="error", is_fatal=True, message="x", **err)))
+
+    async def go():
+        try:
+            async for _ in conn.events():
+                pass
+        except SttClosed as closed:
+            return closed.code
+
+    return run(go())
+
+
+def test_known_error_codes_map_to_their_close_code():
+    assert _close_code_for(code="invalid_subscription_key") == 1003
+    assert _close_code_for(code="invalid_model") == 4000
+
+
+def test_quota_and_rate_limit_errors_count_as_key_rejected():
+    # Sarvam documents no error code for these, only the HTTP status.
+    assert _close_code_for(code="quota_exhausted", status_code=429) == 1003
+    assert _close_code_for(code="something_new", status_code=403) == 1003
+    assert _close_code_for(code="something_new") == 1011

@@ -18,12 +18,13 @@ from typing import Awaitable, Callable
 
 import cues as cues_mod
 from stt import SttFactory, SttRelay
-from tone import ToneInput, ToneJob, pcm_to_wav
+from tone import ToneInput, ToneJob, decide, pcm_to_wav
 
 log = logging.getLogger("lehja.live")
 
 BYTES_PER_SECOND = 32_000  # 16 kHz mono PCM16
 RING_MAX_SECONDS = 30
+MAX_TONE_JOBS = 4  # pending tone jobs per session before new lines skip the model
 UNSTABLE_BELOW = 0.45  # final vs partial similarity under this -> speech was unclear
 
 _DEVANAGARI_WORD = re.compile(r"[ऀ-ॿ]+")
@@ -72,12 +73,14 @@ class LiveSession:
         self.relay.start()
 
     async def stop(self) -> None:
-        await self.relay.stop()
-        for t in list(self._tone_tasks):
-            t.cancel()
-        for t in list(self._tone_tasks):
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                await t
+        try:
+            await self.relay.stop()
+        finally:
+            for t in list(self._tone_tasks):
+                t.cancel()
+            for t in list(self._tone_tasks):
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await t
 
     def feed(self, pcm: bytes) -> None:
         self.ring += pcm
@@ -106,7 +109,10 @@ class LiveSession:
         # Caption first. The tone task is created after this send, never before.
         await self.conn.send({"t": "caption_final", "id": cid, "text": text, "unstable": unstable,
                               "ts": self._ts()})
-        task = asyncio.create_task(self._tone(cid, text, pcm, unstable))
+        # Each pending tone job holds up to 30 s of audio. If the model falls behind,
+        # later lines skip it and get a cues-only tag instead of piling up memory.
+        skip_model = len(self._tone_tasks) >= MAX_TONE_JOBS
+        task = asyncio.create_task(self._tone(cid, text, pcm, unstable, skip_model))
         self._tone_tasks.add(task)
         task.add_done_callback(self._tone_tasks.discard)
 
@@ -114,7 +120,7 @@ class LiveSession:
         await self._on_fallback(code, message)
 
     # -- tone path (runs beside the captions)
-    async def _tone(self, cid: int, text: str, pcm: bytes, unstable: bool) -> None:
+    async def _tone(self, cid: int, text: str, pcm: bytes, unstable: bool, skip_model: bool = False) -> None:
         try:
             async with self._cue_lock:
                 m = await asyncio.to_thread(cues_mod.measure, pcm, len(text.split()))
@@ -123,7 +129,7 @@ class LiveSession:
                 self.baseline.update(m)
             inp = ToneInput(text=text, wav=pcm_to_wav(cues_mod.trim_pcm(pcm)) if m.voiced_s > 0 else b"", voiced_s=m.voiced_s,
                             cues=c, baseline_ready=ready, unstable=unstable, history=list(self.history))
-            msg = await self.tone_job.run(inp)
+            msg = decide(inp, None, self.tone_job.threshold) if skip_model else await self.tone_job.run(inp)
             self.history.append((text, f"{msg.get('surface', '?')}/{msg.get('intent', 'unclear')}"))
             await self.conn.send({"t": "tone", "id": cid, **msg})
         except asyncio.CancelledError:

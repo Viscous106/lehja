@@ -35,6 +35,7 @@ FRAME_BYTES = 3200  # 100 ms of 16 kHz mono PCM16. Sarvam rejects frames over 50
 QUEUE_MAX = 50
 PING_AFTER_S = 15.0  # no audio sent for this long -> ping
 BACKOFF_S = (1.0, 2.0, 4.0)
+HEALTHY_S = 10.0  # a connection that lasted this long was working: the next drop starts a fresh outage
 
 # Sarvam error.code -> the close code it corresponds to.
 ERROR_CODE_TO_CLOSE = {"invalid_subscription_key": 1003, "invalid_model": 4000, "invalid_request": 4000,
@@ -157,10 +158,13 @@ class SttRelay:
                 self._task.cancel()
                 with contextlib.suppress(asyncio.CancelledError, Exception):
                     await self._task
+            except Exception as exc:  # run() died (e.g. the browser socket closed mid-callback)
+                log.warning("stt relay ended with %s", type(exc).__name__)
 
     async def run(self) -> str:
         failures = 0
         while not self.stopping:
+            began = self.clock()
             try:
                 async with self.factory() as conn:
                     self.connects += 1
@@ -178,6 +182,10 @@ class SttRelay:
 
             if self.stopping:
                 break
+            # Count failures per outage, not per session: a long healthy stretch resets them.
+            healthy = self.clock() - began >= HEALTHY_S
+            if healthy:
+                failures = 0
             if code == 1003:
                 await self.on_fallback("stt_key_rejected",
                                        "The speech key was rejected or is out of credit. Showing the demo instead.")
@@ -189,7 +197,11 @@ class SttRelay:
                 self.outcome = "stopped"
                 return self.outcome
             if code == 1008:
-                continue  # idle timeout: reconnect, not a failure
+                # Idle timeout: reconnect, not a failure. If it closes again right away,
+                # wait a moment so a misbehaving provider can't cause a tight reconnect loop.
+                if not healthy:
+                    await self.sleep(BACKOFF_S[0])
+                continue
             if failures >= len(BACKOFF_S):
                 await self.on_fallback("stt_unavailable",
                                        "Live captions are not reachable right now. Showing the demo instead.")
@@ -294,7 +306,11 @@ class _SarvamConn:
                 elif kind == "error":
                     log.warning("sarvam error code=%s fatal=%s", m.code, m.is_fatal)
                     if m.is_fatal:
-                        raise SttClosed(ERROR_CODE_TO_CLOSE.get(m.code, 1011))
+                        code = ERROR_CODE_TO_CLOSE.get(m.code)
+                        if code is None:
+                            # Quota and rate-limit errors have no documented code, only an HTTP status.
+                            code = 1003 if getattr(m, "status_code", None) in (401, 403, 429) else 1011
+                        raise SttClosed(code)
                 # session.begin, vad.*, pong, config.updated, session.end: nothing to do
         except SttClosed:
             raise
