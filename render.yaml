@@ -1,0 +1,28 @@
+# Render blueprint for the hosted link: the same Docker image as `docker compose up`.
+# New > Blueprint > pick this repo. Render asks for the two keys once; they live only
+# in Render's environment, never in the repo. Without them the link runs the demo.
+services:
+  - type: web
+    name: lehja
+    runtime: docker
+    dockerfilePath: ./api/Dockerfile
+    dockerContext: .
+    region: singapore
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - key: SARVAM_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: LEHJA_MODE
+        value: auto
+      # Cost guard: a public link must not burn through the speech credit.
+      - key: LEHJA_MAX_LIVE_SESSIONS
+        value: "2"
+      - key: LEHJA_MAX_SESSION_MINUTES
+        value: "10"
+      - key: LEHJA_SESSIONS_PER_HOUR_PER_IP
+        value: "10"
+      - key: LEHJA_SPEAKS_PER_HOUR_PER_IP
+        value: "60"

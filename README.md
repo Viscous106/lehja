@@ -79,6 +79,19 @@ Opening Lehja by LAN address (`http://192.168.x.x:8000`) shows the demo but
 **Listen** will say it needs https. To try it on a phone, use the hosted link
 or put the server behind an https tunnel.
 
+## Host it
+
+`render.yaml` deploys the same Docker image to Render (Singapore, free plan):
+
+1. On https://dashboard.render.com choose **New > Blueprint** and pick this repo.
+2. Render asks for `SARVAM_API_KEY` and `GEMINI_API_KEY`. Paste them there; they stay in
+   Render's environment, never in the repo. Leave them empty and the link runs the demo.
+3. Deploy. The page is served over https, so the microphone works on phones too.
+
+The free plan sleeps after 15 minutes without visitors, so the first visit after that takes
+about a minute to wake up. The cost guard (2 live sessions at a time, 10 minutes each) is set
+in `render.yaml`.
+
 ## Status
 
 | Part | State |
@@ -88,7 +101,7 @@ or put the server behind an https tunnel.
 | Server: tone engine (voice cues + Gemini + gate) | Built, tested with fakes; threshold not tuned yet |
 | Server: spoken replies (Bulbul, `/api/speak`) | Built, tested with fakes; voice choices not checked by ear |
 | Tone eval harness (`eval/`) | Built; waiting for our 50 recorded clips |
-| Browser mic capture and reply playback | See issue #2 |
+| Browser mic capture, reply playback, screen wake lock | Working; tested in Chrome with fake speech providers, needs a real-phone check |
 
 ## Architecture
 
