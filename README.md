@@ -45,6 +45,11 @@ docker compose up --build
 | `LEHJA_MODE` | `auto` (live if a Sarvam key is set), `demo` or `live` |
 | `LEHJA_MAX_LIVE_SESSIONS`, `LEHJA_MAX_SESSION_MINUTES`, `LEHJA_SESSIONS_PER_HOUR_PER_IP` | Cost guard for live mode |
 
+Browsers only give a page the microphone on `https://` or `http://localhost`.
+Opening Lehja by LAN address (`http://192.168.x.x:8000`) shows the demo but
+**Listen** will say it needs https. To try it on a phone, use the hosted link
+or put the server behind an https tunnel.
+
 ## Status
 
 | Part | State |
