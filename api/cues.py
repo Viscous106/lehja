@@ -51,6 +51,19 @@ def trim_bounds(mask: np.ndarray) -> tuple[int, int]:
     return int(idx[0]), int(idx[-1]) + 1
 
 
+def trim_pcm(pcm: bytes, pad_s: float = 0.3) -> bytes:
+    """Cut leading and trailing silence (keeping a short pad) so the model gets just the sentence.
+
+    The live buffer holds everything since the last final caption, which can include a long quiet gap."""
+    y = pcm16_to_float(pcm)
+    lo, hi = trim_bounds(voiced_mask(frame_db(y)))
+    if hi <= lo:
+        return pcm
+    pad = int(pad_s * SAMPLE_RATE / FRAME)
+    start, end = max(0, lo - pad) * FRAME, min(len(y) // FRAME, hi + pad) * FRAME
+    return pcm[start * 2:end * 2]
+
+
 @dataclass
 class Measure:
     """Raw numbers for one sentence, before comparing to a baseline."""

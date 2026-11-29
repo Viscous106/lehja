@@ -9,7 +9,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from cues import (Baseline, Cues, Measure, measure, surface_from_cues)  # noqa: E402
+from cues import (Baseline, Cues, Measure, measure, surface_from_cues, trim_pcm)  # noqa: E402
 
 SR = 16_000
 
@@ -79,3 +79,16 @@ def test_surface_words_from_cues():
 
 def test_cues_serialise_rounded():
     assert Cues(1.2345, None, -0.5).as_dict() == {"loud_z": 1.23, "pitch_z": None, "rate_z": -0.5}
+
+
+def test_trim_removes_long_silence_but_keeps_the_sentence():
+    pcm = tone(180, 1.5, 0.3, lead=8.0, tail=3.0)  # 12.5 s buffer, 1.5 s of speech
+    out = trim_pcm(pcm)
+    secs = len(out) / 2 / SR
+    assert 1.9 < secs < 2.3  # speech plus a 0.3 s pad each side
+    assert measure(out, 4).voiced_s > 1.3
+
+
+def test_trim_leaves_pure_silence_alone():
+    silence = b"\x00\x00" * SR
+    assert trim_pcm(silence) == silence
