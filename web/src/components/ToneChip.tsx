@@ -134,7 +134,7 @@ export function ToneChip({ tone, emoji, reasons }: Props) {
                 <ul className="cue-list">
                   {CUE_ROWS.map((row, i) => {
                     const z = tone.cues?.[row.key];
-                    if (z === undefined) return null;
+                    if (z == null || Number.isNaN(z)) return null; // not measured for this line
                     return (
                       <li key={row.key}>
                         <span className="cue-label">{row.label}</span>
