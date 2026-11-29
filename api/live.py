@@ -121,7 +121,7 @@ class LiveSession:
                 ready = self.baseline.ready
                 c = self.baseline.score(m)
                 self.baseline.update(m)
-            inp = ToneInput(text=text, wav=pcm_to_wav(pcm) if m.voiced_s > 0 else b"", voiced_s=m.voiced_s,
+            inp = ToneInput(text=text, wav=pcm_to_wav(cues_mod.trim_pcm(pcm)) if m.voiced_s > 0 else b"", voiced_s=m.voiced_s,
                             cues=c, baseline_ready=ready, unstable=unstable, history=list(self.history))
             msg = await self.tone_job.run(inp)
             self.history.append((text, f"{msg.get('surface', '?')}/{msg.get('intent', 'unclear')}"))
