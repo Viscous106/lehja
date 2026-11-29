@@ -3,6 +3,22 @@
 Measures how well the tone engine labels our own clips, and picks the confidence
 threshold. Needs the same keys as the app (`GEMINI_API_KEY`) unless you pass `--fake`.
 
+## 0. Record the clips (about 20 minutes per person)
+
+`eval/clip_script.csv` has the 50 lines to act out, in six moods (10 rude-but-caring,
+10 sarcastic, 8 angry, 8 neutral, 8 teasing, 6 worried; 6 of them are deliberately
+ambiguous). The `how` column says how to deliver each one. The caring lines are meant to
+be loud and hostile-sounding but warm, and the sarcastic ones nice words in a flat voice:
+those are the cases the tone engine is judged on.
+
+* Record with a phone voice-memo app, in a quiet room, phone 20-30 cm away. Any format works.
+* One file per line, named `NN_speaker.ext`, where NN is the `id` (for example `07_mum.m4a`).
+* Spread the 50 lines over at least 2 speakers, 4 or more lines each, and get some of them
+  recorded by people outside the team. Each speaker should do a mix of moods, not just one.
+* Only record people who agreed. The clips folder is git-ignored on purpose.
+* Drop the files into `eval/clips/`, then run `python eval/make_labels.py`. It writes
+  `eval/labels.csv`, and lists lines nobody recorded and files it could not match.
+
 ## 1. Put the clips here
 
 ```

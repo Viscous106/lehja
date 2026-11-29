@@ -93,3 +93,37 @@ def test_dry_run_writes_a_results_file(tmp_path):
     assert "DRY RUN" in text and "n = 6 (1 marked ambiguous)" in text
     assert "| A |" in text and "| B |" in text and "| C |" in text
     assert "Threshold sweep" in text and "0.60" in text
+
+
+# ---- recording kit
+
+import make_labels  # noqa: E402
+
+
+def test_script_covers_every_mood_and_is_well_formed():
+    script = make_labels.read_script(ROOT / "eval" / "clip_script.csv")
+    assert len(script) == 50 and list(script)[0] == "01" and list(script)[-1] == "50"
+    from collections import Counter
+    assert Counter(r["intent"] for r in script.values()) == {"caring": 10, "sarcastic": 10, "angry": 8,
+                                                             "neutral": 8, "teasing": 8, "worried": 6}
+    assert sum(r["ambiguous"] == "yes" for r in script.values()) == 6
+    import tone
+    assert all(r["surface"] in tone.SURFACES and r["intent"] in tone.INTENTS for r in script.values())
+    assert all(len(r["text"].split()) >= 6 for r in script.values())  # long enough to pass the 1.5 s gate
+
+
+def test_make_labels_matches_files_and_reports_gaps(tmp_path):
+    script = make_labels.read_script(ROOT / "eval" / "clip_script.csv")
+    clips = tmp_path / "clips"
+    clips.mkdir()
+    for name in ("01_mum.m4a", "02_mum.wav", "7_dad.mp3", "03_Mum.ogg", "notes.txt", "99_mum.wav", "badname.wav"):
+        (clips / name).write_bytes(b"x")
+    rows, missing, unmatched = make_labels.build(script, clips)
+    assert sorted(r["file"] for r in rows) == ["01_mum.m4a", "02_mum.wav", "03_Mum.ogg", "7_dad.mp3"]
+    assert {r["speaker"] for r in rows} == {"mum", "dad"}  # speaker names are lower-cased
+    assert sorted(unmatched) == ["99_mum.wav", "badname.wav"]  # notes.txt is not audio, so ignored
+    assert "04" in missing and "01" not in missing
+    out = tmp_path / "labels.csv"
+    assert make_labels.main(["--clips", str(clips), "--out", str(out)]) == 0
+    # the labels file it writes is exactly what eval_tone.py reads
+    assert len(eval_tone.read_labels(out)) == 4
