@@ -37,6 +37,7 @@ class Settings:
     tone_model: str = "gemini-3.5-flash-lite"
     tone_threshold: float = 0.6
     stt_language: str = "hi-IN"
+    speaks_per_hour_per_ip: int = 60
     voices: tuple = ()  # ((tone, language), speaker) pairs overriding the TTS defaults
 
     @property
@@ -112,5 +113,6 @@ def load_settings() -> Settings:
         tone_model=_str("LEHJA_TONE_MODEL", "gemini-3.5-flash-lite"),
         tone_threshold=min(max(_float("LEHJA_TONE_THRESHOLD", 0.6), 0.0), 1.0),
         stt_language=_str("LEHJA_STT_LANGUAGE", "hi-IN"),
+        speaks_per_hour_per_ip=_int("LEHJA_SPEAKS_PER_HOUR_PER_IP", 60),
         voices=_voices(),
     )

@@ -43,7 +43,7 @@ docker compose up --build
 | `SARVAM_API_KEY` | Live captions (Sarvam `saaras:v4`) and spoken replies (`bulbul:v4-flash`) |
 | `GEMINI_API_KEY` | Tone of each sentence (`gemini-3.5-flash-lite`) |
 | `LEHJA_MODE` | `auto` (live if a Sarvam key is set), `demo` or `live` |
-| `LEHJA_MAX_LIVE_SESSIONS`, `LEHJA_MAX_SESSION_MINUTES`, `LEHJA_SESSIONS_PER_HOUR_PER_IP` | Cost guard for live mode |
+| `LEHJA_MAX_LIVE_SESSIONS`, `LEHJA_MAX_SESSION_MINUTES`, `LEHJA_SESSIONS_PER_HOUR_PER_IP`, `LEHJA_SPEAKS_PER_HOUR_PER_IP` | Cost guard for live mode and spoken replies |
 | `LEHJA_TONE_MODEL`, `LEHJA_TONE_THRESHOLD`, `LEHJA_STT_LANGUAGE`, `LEHJA_VOICE_*` | Optional tuning, see `.env.example` |
 
 ## Test it with your keys

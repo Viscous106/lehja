@@ -11,7 +11,7 @@ import logging
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -20,10 +20,12 @@ import cues as cues_mod
 from config import Settings, load_settings
 from live import LiveSession
 from replay import ScriptError, load_script, play_script
-from session import SessionHub
+from session import IpLimiter, SessionHub
 from stt import SarvamStt
 from tone import GeminiToneModel, ToneJob
 from tts import AudioStore, SarvamTts, TtsError, Synthesiser, normalise_tone, pick_voice
+
+MAX_AUDIO_FRAME = 128 * 1024  # bytes
 
 log = logging.getLogger("lehja")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -59,6 +61,7 @@ def build_providers(s: Settings) -> Providers:
 async def lifespan(app: FastAPI):
     app.state.providers = build_providers(settings)
     app.state.audio = AudioStore()
+    app.state.speak_limiter = IpLimiter(settings.speaks_per_hour_per_ip)
     app.state.session_limit_s = settings.max_session_minutes * 60
     if app.state.providers.stt_factory is not None:
         # librosa compiles on first use (seconds). Do it now, not during the first sentence.
@@ -103,7 +106,7 @@ class SpeakRequest(BaseModel):
 
 
 @app.post("/api/speak")
-async def speak(req: SpeakRequest):
+async def speak(req: SpeakRequest, request: Request):
     tone = normalise_tone(req.tone)
     if tone is None:
         return JSONResponse({"error": "bad_tone", "message": "Tone must be warm, neutral or urgent."},
@@ -111,6 +114,11 @@ async def speak(req: SpeakRequest):
     tts = app.state.providers.tts
     if tts is None:
         return JSONResponse({"error": "key_not_set", "message": KEY_NOT_SET["tts"]}, status_code=503)
+    ip = request.client.host if request.client else "unknown"
+    if not app.state.speak_limiter.allow(ip):
+        return JSONResponse({"error": "rate_limited",
+                             "message": "Too many spoken replies from this network. Try again later."},
+                            status_code=429)
     voice = pick_voice(req.text, tone, dict(settings.voices))
     try:
         audio, mime = await tts.synth(req.text, voice)
@@ -267,6 +275,8 @@ async def ws_endpoint(ws: WebSocket):
             if frame.get("type") == "websocket.disconnect":
                 break
             if frame.get("bytes") is not None:
+                if len(frame["bytes"]) > MAX_AUDIO_FRAME:
+                    continue  # the browser sends ~3 KB frames; ignore anything absurd
                 if conn.session is not None:
                     conn.session.feed(frame["bytes"])
                 elif not conn.warned_key and app.state.providers.stt_factory is None:

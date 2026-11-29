@@ -78,3 +78,22 @@ class SessionHub:
 
     def snapshot(self) -> dict:
         return self.stats.snapshot(self.active, self.live_active)
+
+
+class IpLimiter:
+    """Allow at most ``per_hour`` events per IP in any rolling hour. Used for paid calls that are
+    not tied to a live session (spoken replies), so a public link cannot be used to burn credit."""
+
+    def __init__(self, per_hour: int, clock=time.monotonic):
+        self.per_hour, self.clock = per_hour, clock
+        self._hits: dict[str, deque] = defaultdict(deque)
+
+    def allow(self, ip: str) -> bool:
+        now = self.clock()
+        hits = self._hits[ip]
+        while hits and now - hits[0] > 3600:
+            hits.popleft()
+        if len(hits) >= self.per_hour:
+            return False
+        hits.append(now)
+        return True
