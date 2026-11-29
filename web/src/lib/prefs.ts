@@ -21,7 +21,7 @@ function read(): Prefs {
     const raw = window.localStorage.getItem(KEY);
     if (raw) {
       const p = { ...DEFAULTS, ...(JSON.parse(raw) as Partial<Prefs>) };
-      if (typeof p.size !== "number" || p.size < 0 || p.size > 4) p.size = DEFAULTS.size;
+      if (!Number.isInteger(p.size) || p.size < 0 || p.size > 4) p.size = DEFAULTS.size;
       return p;
     }
   } catch {

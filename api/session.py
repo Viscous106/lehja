@@ -39,6 +39,16 @@ class Stats:
         }
 
 
+def _sweep(by_ip: dict[str, deque], now: float, every: int = 256) -> None:
+    """Drop IPs with nothing in the last hour, now and then, so many one-off addresses
+    can't grow these maps without bound."""
+    _sweep.calls = getattr(_sweep, "calls", 0) + 1
+    if _sweep.calls % every:
+        return
+    for ip in [k for k, d in by_ip.items() if not d or now - d[-1] > 3600]:
+        del by_ip[ip]
+
+
 class SessionHub:
     def __init__(self, max_live: int, per_hour_per_ip: int, clock=time.monotonic):
         self.max_live = max_live
@@ -59,6 +69,7 @@ class SessionHub:
     def try_start_live(self, ip: str) -> str | None:
         """Returns None if allowed, else a reason code for the client."""
         now = self.clock()
+        _sweep(self._live_starts, now)  # before the lookup, so this IP's deque stays attached
         starts = self._live_starts[ip]
         while starts and now - starts[0] > 3600:
             starts.popleft()
@@ -78,3 +89,23 @@ class SessionHub:
 
     def snapshot(self) -> dict:
         return self.stats.snapshot(self.active, self.live_active)
+
+
+class IpLimiter:
+    """Allow at most ``per_hour`` events per IP in any rolling hour. Used for paid calls that are
+    not tied to a live session (spoken replies), so a public link cannot be used to burn credit."""
+
+    def __init__(self, per_hour: int, clock=time.monotonic):
+        self.per_hour, self.clock = per_hour, clock
+        self._hits: dict[str, deque] = defaultdict(deque)
+
+    def allow(self, ip: str) -> bool:
+        now = self.clock()
+        _sweep(self._hits, now)
+        hits = self._hits[ip]
+        while hits and now - hits[0] > 3600:
+            hits.popleft()
+        if len(hits) >= self.per_hour:
+            return False
+        hits.append(now)
+        return True

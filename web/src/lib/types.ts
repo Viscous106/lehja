@@ -29,10 +29,11 @@ export type Surface = "loud" | "soft" | "flat" | "fast" | "excited" | "shaky" | 
 export type Intent = "caring" | "sarcastic" | "teasing" | "angry" | "worried" | "neutral";
 export type ReplyTone = "warm" | "neutral" | "urgent";
 
+/** z-scores against this speaker's own voice; null when the server could not measure it. */
 export interface Cues {
-  loud_z?: number;
-  pitch_z?: number;
-  rate_z?: number;
+  loud_z?: number | null;
+  pitch_z?: number | null;
+  rate_z?: number | null;
 }
 
 export interface ToneMsg {

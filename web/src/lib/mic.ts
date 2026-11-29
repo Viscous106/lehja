@@ -44,6 +44,8 @@ function toMicError(err: unknown): MicError {
   return new MicError(problem, PROBLEM_TEXT[problem]);
 }
 
+let sessionUsers = 0;
+
 /** Map RMS (0..1 full scale) to a 0..1 level on a dB scale: -60 dB is silence, -12 dB is loud. */
 export function levelFromRms(rms: number): number {
   if (rms <= 0) return 0;
@@ -63,9 +65,18 @@ export async function startMic(onFrame: (pcm16: ArrayBuffer) => void, onEnded: (
   const ctx = new AudioContext({ latencyHint: "interactive" }); // native rate; the worklet resamples
   const resumed = ctx.resume();
 
-  // Safari 16.4+: declare a call-style audio session before capture.
+  // Safari 16.4+: declare a call-style audio session before capture. Counted, so a
+  // cancelled start that finishes late does not reset the session of a newer one.
   const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+  sessionUsers++;
   if (session) session.type = "play-and-record";
+  let released = false;
+  const endSession = () => {
+    if (released) return;
+    released = true;
+    sessionUsers--;
+    if (session && sessionUsers === 0) session.type = "auto";
+  };
 
   let stream: MediaStream;
   try {
@@ -74,13 +85,13 @@ export async function startMic(onFrame: (pcm16: ArrayBuffer) => void, onEnded: (
     });
   } catch (err) {
     await ctx.close().catch(() => undefined);
-    if (session) session.type = "auto";
+    endSession();
     throw toMicError(err);
   }
   const release = async () => {
     stream.getTracks().forEach((t) => t.stop()); // releases the mic and the browser's mic indicator
     await ctx.close().catch(() => undefined);
-    if (session) session.type = "auto";
+    endSession();
   };
   try {
     await resumed;
