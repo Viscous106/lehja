@@ -50,6 +50,8 @@ export class LehjaSocket {
       }
     };
     ws.onclose = () => {
+      // Taps made while disconnected must not replay on the next connection.
+      this.queue = [];
       this.handlers.onState("closed");
       if (this.stopped) return;
       const delay = Math.min(8000, 500 * 2 ** this.retry++);

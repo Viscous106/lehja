@@ -30,8 +30,9 @@ export const INTENT_EMOJI: Record<Intent, string> = {
   neutral: "",
 };
 
-function describe(z: number | undefined, more: string, less: string, what: string): string | null {
-  if (z === undefined || Number.isNaN(z)) return null;
+function describe(z: number | null | undefined, more: string, less: string, what: string): string | null {
+  // null means the server could not measure it (too short, unvoiced, voice not learnt yet).
+  if (z == null || Number.isNaN(z)) return null;
   const a = Math.abs(z);
   if (a < 0.5) return `usual ${what}`;
   const word = z > 0 ? more : less;
