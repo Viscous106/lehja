@@ -17,6 +17,9 @@ you pick: warm, plain or urgent.
 Built for the Scaler x Wispr Flow "India Runs on Voice" hackathon, theme
 "Everyday access for all".
 
+**Try it:** https://lehja.onrender.com (free plan: if nobody has visited for a while, the
+first load takes about a minute to wake up).
+
 ## Run it
 
 ```bash
