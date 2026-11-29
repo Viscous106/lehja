@@ -18,9 +18,10 @@ import asyncio
 import io
 import json
 import logging
+import math
 import wave
 from dataclasses import dataclass, field
-from typing import Awaitable, Callable, Literal, Protocol
+from typing import Callable, Literal, Protocol
 
 from pydantic import BaseModel, Field, ValidationError
 
@@ -38,12 +39,13 @@ HISTORY_LINES = 3
 
 
 class IntentProbs(BaseModel):
-    caring: float = Field(0, ge=0, le=1)
-    sarcastic: float = Field(0, ge=0, le=1)
-    teasing: float = Field(0, ge=0, le=1)
-    angry: float = Field(0, ge=0, le=1)
-    worried: float = Field(0, ge=0, le=1)
-    neutral: float = Field(0, ge=0, le=1)
+    # allow_inf_nan=False: NaN slips past ge/le and would end up as bare NaN in the JSON we send.
+    caring: float = Field(0, ge=0, le=1, allow_inf_nan=False)
+    sarcastic: float = Field(0, ge=0, le=1, allow_inf_nan=False)
+    teasing: float = Field(0, ge=0, le=1, allow_inf_nan=False)
+    angry: float = Field(0, ge=0, le=1, allow_inf_nan=False)
+    worried: float = Field(0, ge=0, le=1, allow_inf_nan=False)
+    neutral: float = Field(0, ge=0, le=1, allow_inf_nan=False)
 
 
 class ModelOut(BaseModel):
@@ -110,7 +112,7 @@ def decide(inp: ToneInput, out: ModelOut | None, threshold: float = DEFAULT_THRE
 
     probs = out.intent_probs.model_dump()
     total = sum(probs.values())
-    if total <= 0:
+    if not math.isfinite(total) or total <= 0:
         return _cues_only(inp, "could not judge this one")
     probs = {k: v / total for k, v in probs.items()}
     intent = max(probs, key=probs.get)
@@ -184,7 +186,9 @@ class GeminiToneModel:
             temperature=0,
             response_mime_type="application/json",
             response_schema=ModelOut,
-            max_output_tokens=300,
+            # Roomy on purpose: the JSON is ~60 tokens, but a cap that thinking can eat into
+            # would cut it off and every line would fall back to cues-only.
+            max_output_tokens=1024,
         )
         parts = [build_user_prompt(inp)]
         if inp.use_audio and inp.wav:
@@ -220,9 +224,12 @@ class ToneJob:
                        and inp.baseline_ready and not inp.unstable)
         if needs_model:
             try:
-                async with self.sem:
-                    out = await asyncio.wait_for(self.model.classify(inp), timeout=self.timeout_s)
-            except (asyncio.TimeoutError, ValidationError, ValueError) as exc:
+                # One deadline covers waiting for a free slot and the call itself, so a slow
+                # model can never make a tag arrive long after its caption.
+                async with asyncio.timeout(self.timeout_s):
+                    async with self.sem:
+                        out = await self.model.classify(inp)
+            except (TimeoutError, ValidationError, ValueError) as exc:
                 log.warning("tone model failed: %s", type(exc).__name__)
             except Exception as exc:  # network, quota, SDK: never take the session down
                 log.warning("tone model error: %s", type(exc).__name__)
