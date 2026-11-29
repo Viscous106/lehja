@@ -4,6 +4,8 @@ import { SIZE_STEPS, type Prefs, type SizeStep } from "../lib/prefs";
 import type { ReplyTone } from "../lib/types";
 import { EASE, SNAP, SOFT } from "../lib/motion";
 import { IconClose, IconSpeak } from "./Icons";
+import { Face, REPLY_MOOD } from "./Faces";
+import { SPIN, useWordIndex, wordWeights, type Progress } from "./feel";
 
 const SAID = { warm: "said warmly", neutral: "said plainly", urgent: "said urgently" } as const;
 
@@ -51,49 +53,69 @@ interface FlipProps {
   layoutKey: string;
   note?: string;
   speaking: boolean;
+  /** True while this very reply is being spoken (not some other one). */
+  saying: boolean;
+  progress: Progress;
   onReadAloud: () => void;
   onClose: () => void;
 }
 
 /** The reply, huge and plain, for the hearing person to read.
  * "Turn for them" spins it round for someone across the table. */
-export function FlipScreen({ text, tone, layoutKey, note, speaking, onReadAloud, onClose }: FlipProps) {
+export function FlipScreen({ text, tone, layoutKey, note, speaking, saying, progress, onReadAloud, onClose }: FlipProps) {
   const close = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const [turned, setTurned] = useState(false);
   useDialog(box, onClose);
   useEffect(() => close.current?.focus(), []);
+  const idx = useWordIndex(text, progress, saying);
+  const { words } = wordWeights(text);
   return (
     <motion.div
       className="flip-wrap"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
+      // While it zooms back into its card, taps go through to the page.
+      exit={{ opacity: 0, pointerEvents: "none" }}
       transition={{ duration: 0.2 }}
     >
       <motion.div
         ref={box}
-        className="flip"
+        className={`flip rt-${tone}`}
         role="dialog"
         aria-modal="true"
         aria-label="Reply shown big"
         layoutId={`said-${layoutKey}`}
-        transition={{ duration: 0.38, ease: EASE }}
+        transition={{ duration: 0.36, ease: EASE }}
       >
-        <p className="flip-tone">{SAID[tone]}</p>
-        <motion.p className={`flip-text ${text.length > 90 ? "is-long" : ""}`} animate={{ rotate: turned ? 180 : 0 }} transition={SOFT}>
-          {text}
+        <div className="flip-head">
+          <p className="flip-tone">
+            <Face mood={REPLY_MOOD[tone]} size={30} />
+            {SAID[tone]}
+          </p>
+          <span className="scribble">phone ghuma ke dikhao</span>
+        </div>
+        <motion.p
+          className={`flip-text ${text.length > 90 ? "is-long" : ""}`}
+          animate={{ rotate: turned ? 180 : 0 }}
+          transition={SPIN}
+        >
+          {words.map((w, i) => (
+            <span key={i} className={i === idx ? "is-now" : i < idx ? "is-said" : ""}>
+              {w}{" "}
+            </span>
+          ))}
         </motion.p>
         {note && <p className="flip-note">{note}</p>}
         <div className="flip-actions">
-          <button type="button" className="btn-quiet big" onClick={onReadAloud} disabled={speaking} aria-busy={speaking || undefined}>
+          <button type="button" className="btn-quiet key-big big" onClick={onReadAloud} disabled={speaking} aria-busy={speaking || undefined}>
             <IconSpeak />
             <span>{speaking ? "Speaking…" : "Read aloud"}</span>
           </button>
-          <button type="button" className="btn-quiet big" onClick={() => setTurned((t) => !t)} aria-pressed={turned}>
+          <button type="button" className="btn-quiet key-big big" onClick={() => setTurned((t) => !t)} aria-pressed={turned}>
             <span>Turn for them</span>
           </button>
-          <button type="button" className="btn-primary big" ref={close} onClick={onClose}>
+          <button type="button" className="btn-primary key-big big" ref={close} onClick={onClose}>
             Close
           </button>
         </div>
@@ -203,7 +225,7 @@ export function SettingsSheet({ prefs, wide, set, onClose }: SettingsProps) {
         </div>
 
         <p className="sheet-note">
-          Lehja never saves audio or captions. While listening, speech goes to Sarvam for captions and to Google Gemini for tone.
+          <span className="scribble">kuch save nahi hota.</span> Lehja never saves audio or captions. While listening, speech goes to Sarvam for captions and to Google Gemini for tone.
         </p>
       </motion.aside>
     </motion.div>

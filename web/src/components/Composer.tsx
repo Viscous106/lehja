@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, type MotionValue } from "motion/react";
 import type { ReplyTone } from "../lib/types";
-import { EASE, SNAP, SOFT } from "../lib/motion";
+import { EASE, SOFT } from "../lib/motion";
 import { IconExpand, IconSpeak } from "./Icons";
 import { LevelBars, Orb } from "./Orb";
+import { Face, REPLY_MOOD } from "./Faces";
+import { useCalm, useWordIndex, wordWeights, type Progress } from "./feel";
 
 export interface ListenState {
   listening: boolean;
@@ -31,6 +33,9 @@ interface Props {
   onShowBig: (text: string, tone: ReplyTone, key: string) => void;
   canReplay: boolean;
   onReplay: (key: string) => void;
+  /** The reply being spoken right now, and where its audio is. */
+  spoken: { key: string; text: string } | null;
+  progress: Progress;
 }
 
 const TONES: { id: ReplyTone; label: string; how: string }[] = [
@@ -41,49 +46,84 @@ const TONES: { id: ReplyTone; label: string; how: string }[] = [
 const SAID = { warm: "said warmly", neutral: "said plainly", urgent: "said urgently" } as const;
 const IDEAS = ["Haan maa, abhi aata hoon", "Thoda dheere boliye, please", "Doctor ka time kal 11 baje hai", "Main theek hoon, chinta mat karo"];
 
-function ToneSelector({ tone, onTone }: { tone: ReplyTone; onTone: (t: ReplyTone) => void }) {
+type Fill = { id: number; tone: ReplyTone; x: number; y: number; r: number };
+
+/** The composer's colour: each tone pick floods it from the tap point. */
+function FillStack({ fills }: { fills: Fill[] }) {
+  const calm = useCalm();
+  // Fills that existed before this form appeared are just there, not replayed.
+  const born = useRef(fills[fills.length - 1]?.id ?? 0);
+  return (
+    <span className="fill-stack" aria-hidden="true">
+      {fills.map((f) => {
+        const old = f.id <= born.current;
+        const from = calm ? { opacity: 0 } : { clipPath: `circle(0px at ${f.x}px ${f.y}px)` };
+        const to = calm ? { opacity: 1 } : { clipPath: `circle(${f.r}px at ${f.x}px ${f.y}px)` };
+        return (
+          <motion.span
+            key={f.id}
+            className={`fill rt-${f.tone}`}
+            initial={old ? false : from}
+            animate={to}
+            transition={{ duration: calm ? 0.2 : 0.55, ease: EASE }}
+          />
+        );
+      })}
+    </span>
+  );
+}
+
+function useFills(tone: ReplyTone) {
+  const [fills, setFills] = useState<Fill[]>([{ id: 0, tone, x: 0, y: 0, r: 4000 }]);
+  const pick = (t: ReplyTone, e: React.MouseEvent<HTMLButtonElement>, onTone: (t: ReplyTone) => void) => {
+    onTone(t);
+    if (t === fills[fills.length - 1]?.tone) return;
+    const form = e.currentTarget.closest("form");
+    if (!form) return;
+    const box = form.getBoundingClientRect();
+    const b = e.currentTarget.getBoundingClientRect();
+    // A keyboard press has no pointer position: start from the key's centre.
+    const px = e.clientX || b.left + b.width / 2;
+    const py = e.clientY || b.top + b.height / 2;
+    const x = px - box.left;
+    const y = py - box.top;
+    const r = Math.hypot(Math.max(x, box.width - x), Math.max(y, box.height - y)) + 8;
+    setFills((fs) => [...fs.slice(-2), { id: (fs[fs.length - 1]?.id ?? 0) + 1, tone: t, x, y, r }]);
+  };
+  return { fills, pick };
+}
+
+function ToneKeys({ tone, onPick }: { tone: ReplyTone; onPick: (t: ReplyTone, e: React.MouseEvent<HTMLButtonElement>) => void }) {
   return (
     <div className="tone-pick">
-      <div className="seg" role="radiogroup" aria-label="How your reply should sound">
+      <div className="keys" role="radiogroup" aria-label="How your reply should sound">
         {TONES.map((t) => (
           <button
             key={t.id}
             type="button"
             role="radio"
             aria-checked={tone === t.id}
-            className={`seg-btn tone-${t.id} ${tone === t.id ? "is-on" : ""}`}
-            onClick={() => onTone(t.id)}
+            className={`key seg-btn tone-${t.id} rt-${t.id} ${tone === t.id ? "is-on" : ""}`}
+            onClick={(e) => onPick(t.id, e)}
           >
-            {tone === t.id && <motion.span className="seg-pill" layoutId="tone-pill" transition={SNAP} />}
+            <Face mood={REPLY_MOOD[t.id]} size={24} />
             <span className="seg-label">{t.label}</span>
           </button>
         ))}
       </div>
-      <AnimatePresence mode="wait" initial={false}>
-        <motion.p
-          key={tone}
-          className="tone-say"
-          initial={{ opacity: 0, y: 4 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -4 }}
-          transition={{ duration: 0.16 }}
-        >
-          Lehja will say this {TONES.find((t) => t.id === tone)?.how}.
-        </motion.p>
-      </AnimatePresence>
+      <p className="tone-say" aria-live="polite">
+        Lehja will say this {TONES.find((t) => t.id === tone)?.how}.
+      </p>
     </div>
   );
 }
 
 function SpeakButton({ phase, disabled, level, compact }: { phase: SpeakPhase; disabled: boolean; level: MotionValue<number>; compact?: boolean }) {
   return (
-    <motion.button
+    <button
       type="submit"
-      className={`btn-primary speak is-${phase}`}
+      className={`btn-primary key-big speak is-${phase}`}
       disabled={disabled || phase === "speaking"}
-      whileTap={{ scale: 0.97 }}
-      layout
-      transition={SNAP}
       aria-label={compact ? "Speak" : undefined}
     >
       <AnimatePresence mode="wait" initial={false}>
@@ -94,7 +134,7 @@ function SpeakButton({ phase, disabled, level, compact }: { phase: SpeakPhase; d
           </motion.span>
         ) : phase === "done" ? (
           <motion.span key="d" className="speak-in" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <motion.path d="M5 12.5l4.5 4.5L19 7.5" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.3, ease: EASE }} />
             </svg>
             {!compact && <span>Said</span>}
@@ -106,7 +146,26 @@ function SpeakButton({ phase, disabled, level, compact }: { phase: SpeakPhase; d
           </motion.span>
         )}
       </AnimatePresence>
-    </motion.button>
+    </button>
+  );
+}
+
+/** A ticket strip with the reply on it; each word lights up marigold as Lehja
+ *  says it. Timing is estimated from the audio clip's length. */
+export function Ticket({ text, progress, active }: { text: string; progress: Progress; active: boolean }) {
+  const idx = useWordIndex(text, progress, active);
+  const { words } = wordWeights(text);
+  return (
+    <div className="ticket">
+      <span className="ticket-label">Lehja bol raha hai</span>
+      <p className="ticket-words">
+        {words.map((w, i) => (
+          <span key={i} className={i === idx ? "is-now" : i < idx ? "is-said" : ""}>
+            {w}
+          </span>
+        ))}
+      </p>
+    </div>
   );
 }
 
@@ -156,9 +215,9 @@ function Field({ p, rows, autoFocus }: { p: Props; rows: number; autoFocus?: boo
           <motion.span
             key={idea}
             className="field-idea"
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
             transition={{ duration: 0.25 }}
             aria-hidden="true"
           >
@@ -170,14 +229,33 @@ function Field({ p, rows, autoFocus }: { p: Props; rows: number; autoFocus?: boo
   );
 }
 
-/** Listening control + reply composer. A floating dock on phones,
- * a glass side panel on wide screens. */
+/** Listening control + reply composer. A sticker tray docked at the bottom on
+ *  phones, a column of cards on wide screens. */
 export function Composer(p: Props) {
   const [open, setOpen] = useState(false);
+  const { fills, pick } = useFills(p.tone);
+  const onPick = (t: ReplyTone, e: React.MouseEvent<HTMLButtonElement>) => pick(t, e, p.onTone);
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (p.text.trim() && p.phase !== "speaking") p.onSpeak();
   };
+  const speaking = p.phase === "speaking" && p.spoken && p.spoken.key !== "draft" ? p.spoken : null;
+  const ticket = (
+    <AnimatePresence initial={false}>
+      {speaking && (
+        <motion.div
+          key={speaking.key}
+          className="ticket-wrap"
+          initial={{ opacity: 0, height: 0 }}
+          animate={{ opacity: 1, height: "auto" }}
+          exit={{ opacity: 0, height: 0 }}
+          transition={{ duration: 0.22, ease: EASE }}
+        >
+          <Ticket text={speaking.text} progress={p.progress} active />
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
 
   const orbButton = (size: number) => (
     <motion.button
@@ -188,7 +266,7 @@ export function Composer(p: Props) {
       aria-pressed={p.listen.listening}
       aria-busy={p.listen.starting || undefined}
       aria-label={p.listen.starting ? "Cancel starting the mic" : p.listen.listening ? "Stop listening" : "Start listening"}
-      whileTap={{ scale: 0.94 }}
+      whileTap={{ scale: 0.92, rotate: -2 }}
     >
       <Orb level={p.level} size={size} state={p.orbState} />
     </motion.button>
@@ -197,29 +275,32 @@ export function Composer(p: Props) {
   if (!p.wide) {
     return (
       <motion.div className={`dock ${open ? "is-open" : ""}`} layout transition={SOFT}>
+        {!open && ticket}
         <AnimatePresence mode="popLayout" initial={false}>
           {open ? (
             <motion.form
               key="open"
-              className="dock-form"
+              className="dock-form compose"
               onSubmit={submit}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              transition={{ duration: 0.22, ease: EASE }}
+              transition={{ duration: 0.2, ease: EASE }}
             >
+              <FillStack fills={fills} />
               <div className="dock-head">
                 <span className="dock-title">Your reply</span>
                 <button type="button" className="text-btn" onClick={() => setOpen(false)}>
                   Done
                 </button>
               </div>
+              {ticket}
               <Field p={p} rows={2} autoFocus />
-              <ToneSelector tone={p.tone} onTone={p.onTone} />
+              <ToneKeys tone={p.tone} onPick={onPick} />
               <div className="row-end">
                 <button
                   type="button"
-                  className="btn-quiet"
+                  className="btn-quiet key-big"
                   disabled={!p.text.trim()}
                   onClick={() => p.onShowBig(p.text.trim(), p.tone, "draft")}
                 >
@@ -238,7 +319,7 @@ export function Composer(p: Props) {
               exit={{ opacity: 0 }}
               transition={{ duration: 0.18 }}
             >
-              {orbButton(52)}
+              {orbButton(58)}
               <button type="button" className="reply-pill" onClick={() => setOpen(true)}>
                 {p.text || "Type a reply"}
               </button>
@@ -260,41 +341,49 @@ export function Composer(p: Props) {
 
   return (
     <div className="panel-inner">
-      <section className="glass listen-card">
-        {orbButton(168)}
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.p
-            key={p.stateWord}
-            className="listen-word"
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            transition={{ duration: 0.2, ease: EASE }}
-          >
-            {p.stateWord}
-          </motion.p>
-        </AnimatePresence>
-        <LevelBars level={p.level} active={p.orbState !== "idle"} />
-        <motion.button
+      <section className="card listen-card">
+        <div className="listen-top">
+          {orbButton(150)}
+          <div className="listen-side">
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.p
+                key={p.stateWord}
+                className="listen-word"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.16 }}
+              >
+                {p.stateWord}
+              </motion.p>
+            </AnimatePresence>
+            <LevelBars level={p.level} active={p.orbState !== "idle"} />
+          </div>
+        </div>
+        <button
           type="button"
-          className={`listen ${p.listen.listening ? "is-on" : ""}`}
+          className={`listen key-big ${p.listen.listening ? "is-on" : ""}`}
           onClick={p.listen.onToggle}
           disabled={p.listen.disabled}
           aria-busy={p.listen.starting || undefined}
-          whileTap={{ scale: 0.97 }}
         >
           {p.listen.starting ? "Cancel" : p.listen.listening ? "Stop listening" : "Start listening"}
-        </motion.button>
+        </button>
       </section>
 
-      <form className="glass compose-card" onSubmit={submit}>
-        <h2>Reply</h2>
+      <form className="card compose compose-card" onSubmit={submit}>
+        <FillStack fills={fills} />
+        <div className="compose-head">
+          <h2>Reply</h2>
+          <span className="scribble">type karo, Lehja bol dega</span>
+        </div>
+        {ticket}
         <Field p={p} rows={3} />
-        <ToneSelector tone={p.tone} onTone={p.onTone} />
+        <ToneKeys tone={p.tone} onPick={onPick} />
         <div className="row-end">
           <button
             type="button"
-            className="btn-quiet"
+            className="btn-quiet key-big"
             disabled={!p.text.trim()}
             onClick={() => p.onShowBig(p.text.trim(), p.tone, "draft")}
           >
@@ -309,13 +398,16 @@ export function Composer(p: Props) {
         {p.lastSaid && (
           <motion.section
             key={p.lastSaid.key}
-            className="glass last"
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
+            className={`card last rt-${p.lastSaid.tone}`}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={SOFT}
+            transition={{ duration: 0.2 }}
           >
-            <p className="last-tone">Last {SAID[p.lastSaid.tone]}</p>
+            <p className="last-tone">
+              <Face mood={REPLY_MOOD[p.lastSaid.tone]} size={22} />
+              Last {SAID[p.lastSaid.tone]}
+            </p>
             <p className="last-text">{p.lastSaid.text}</p>
             <div className="reply-actions">
               <button

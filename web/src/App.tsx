@@ -3,10 +3,11 @@ import { AnimatePresence, LayoutGroup, MotionConfig, motion, useMotionValueEvent
 import { Composer, type SpeakPhase } from "./components/Composer";
 import { Conversation } from "./components/Conversation";
 import { IconPlay, IconSettings, IconStop } from "./components/Icons";
-import { Orb } from "./components/Orb";
 import { FlipScreen, SettingsSheet } from "./components/Overlays";
 import { usePrefs, useMedia } from "./lib/prefs";
 import { EASE, SNAP, useVoiceLevel, type LevelMode } from "./lib/motion";
+import { Face, type Mood } from "./components/Faces";
+import { SLAP } from "./components/feel";
 import { LehjaSocket, apiBase, type SocketState } from "./lib/socket";
 import { MicError, startMic, type Mic } from "./lib/mic";
 import { Player } from "./lib/player";
@@ -37,9 +38,11 @@ const KEEP_CLIPS = 20;
 const MIC_RESUME_MS = 300;
 type Demo = { running: boolean; label: string; scenes: number; seen: number };
 
-const SAMPLE_TAGS = [
-  { sound: "loud", mean: "caring", cls: "tone-caring" },
-  { sound: "flat", mean: "sarcastic", cls: "tone-sarcastic" },
+// Three blank stickers waiting for something to be said.
+const BLANKS: { mood: Mood; cls: string; x: number; r: number }[] = [
+  { mood: "caring", cls: "tone-caring", x: 64, r: -3 },
+  { mood: "sarcastic", cls: "tone-sarcastic", x: 0, r: 1 },
+  { mood: "unclear", cls: "tone-unclear", x: -64, r: 3 },
 ];
 
 export default function App() {
@@ -58,6 +61,8 @@ export default function App() {
   const [replyTone, setReplyTone] = useState<ReplyTone>("warm");
   const [lastSaid, setLastSaid] = useState<{ text: string; tone: ReplyTone; key: string } | null>(null);
   const [phase, setPhase] = useState<SpeakPhase>("idle");
+  // The reply being spoken right now, so its words can light up as they are said.
+  const [spoken, setSpoken] = useState<{ key: string; text: string } | null>(null);
   const [flip, setFlip] = useState<Flip | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [, tick] = useState(0);
@@ -348,10 +353,12 @@ export default function App() {
     const id = ++speechRun.current;
     window.clearTimeout(idleTimer.current);
     setPhase("speaking");
+    setSpoken({ key, text });
     // Hold "speaking" at least briefly so a fast failure still reads as an attempt.
     const [note] = await Promise.all([say(key, text, tone), new Promise((r) => setTimeout(r, 600))]);
     // If a newer speech started meanwhile, it owns the phase; this one must not end it.
     if (id === speechRun.current) {
+      setSpoken(null);
       setPhase("done");
       idleTimer.current = window.setTimeout(() => setPhase("idle"), 1400);
     }
@@ -393,6 +400,7 @@ export default function App() {
           : isDemo
             ? { cls: "is-demo", word: "Demo mode" }
             : { cls: "is-ready", word: "Ready" };
+  const progress = useCallback(() => player.progress, [player]);
   const orbState = voiceActive ? "voice" : listening ? "listening" : "idle";
   const stateWord = micStarting
     ? "Asking for the mic…"
@@ -404,53 +412,46 @@ export default function App() {
           ? "Listening"
           : demo.running
             ? "Demo is playing"
-            : "Tap the orb to listen";
+            : "Tap the ear sticker to listen";
 
   const empty = (
     <div className="welcome">
-      <motion.div className="welcome-orb" initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.6, ease: EASE }}>
-        <Orb level={level} size={wide ? 200 : 148} state={orbState} />
-      </motion.div>
-      <motion.h1 initial={{ opacity: 0, y: 14, filter: "blur(8px)" }} animate={{ opacity: 1, y: 0, filter: "blur(0px)" }} transition={{ duration: 0.45, ease: EASE, delay: 0.1 }}>
-        Put Lehja near whoever is talking.
-      </motion.h1>
-      <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.4, delay: 0.25 }}>
-        Every line shows up as a caption, then a tag says how it sounded and what they most likely meant.
-      </motion.p>
-      <div className="sample-tags" aria-hidden="true">
-        {SAMPLE_TAGS.map((t, i) => (
+      <div className="blank-stickers" aria-hidden="true">
+        {BLANKS.map((b, i) => (
           <motion.span
-            key={t.mean}
-            className={`chip ${t.cls}`}
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ ...SNAP, delay: 0.4 + i * 0.08 }}
+            key={b.mood}
+            className={`blank-sticker ${b.cls}`}
+            initial={{ opacity: 0, x: b.x, rotate: 0, scale: 1.25 }}
+            animate={{ opacity: 1, x: 0, rotate: b.r, scale: 1 }}
+            transition={{ default: { ...SLAP, delay: 0.12 + i * 0.08 }, opacity: { duration: 0.15, delay: 0.12 + i * 0.08 } }}
           >
-            <span className="chip-seg chip-sound">Sounds {t.sound}</span>
-            <span className="chip-seg chip-mean">
-              Means <strong>{t.mean}</strong>
+            <Face mood={b.mood} size={wide ? 52 : 42} />
+            <span className="blank-lines">
+              <i />
+              <i />
             </span>
           </motion.span>
         ))}
-        <motion.span
-          className="chip tone-unclear"
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ ...SNAP, delay: 0.56 }}
-        >
-          <span className="chip-seg">Tone unclear</span>
-        </motion.span>
       </div>
-      <motion.div className="welcome-actions" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, delay: 0.5 }}>
+      <motion.p className="scribble welcome-scribble" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.4, delay: 0.45 }}>
+        kuch bolo, hum sun rahe hain
+      </motion.p>
+      <motion.h1 initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.4, ease: EASE, delay: 0.1 }}>
+        Put Lehja near whoever is talking.
+      </motion.h1>
+      <motion.p className="welcome-sub" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.4, delay: 0.25 }}>
+        Every line shows up as a caption. Then a sticker lands on it: how it sounded, and what they most likely meant.
+      </motion.p>
+      <motion.div className="welcome-actions" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.35, delay: 0.4 }}>
         {status?.demo_available !== false && (
-          <motion.button type="button" className="btn-primary" onClick={playDemo} disabled={!open} whileTap={{ scale: 0.97 }}>
+          <button type="button" className="btn-primary key-big" onClick={playDemo} disabled={!open}>
             <IconPlay />
             <span>Play the demo</span>
-          </motion.button>
+          </button>
         )}
-        <motion.button type="button" className="btn-quiet" onClick={toggleListen} disabled={!open} whileTap={{ scale: 0.97 }}>
+        <button type="button" className="btn-quiet key-big" onClick={toggleListen} disabled={!open}>
           {micStarting ? "Starting the mic…" : listening ? "Stop listening" : "Start listening"}
-        </motion.button>
+        </button>
       </motion.div>
       <p className="hint">Tell the people around you that Lehja is listening. Nothing is saved.</p>
     </div>
@@ -466,6 +467,9 @@ export default function App() {
           <header className="top glass-bar">
             <a className="brand" href="/">
               Lehja
+              <span className="brand-dev" lang="hi" aria-hidden="true">
+                लहजा
+              </span>
             </a>
             <motion.span layout className={`status ${chip.cls}`} role="status" transition={SNAP}>
               <span className="status-dot" aria-hidden="true" />
@@ -486,8 +490,8 @@ export default function App() {
               className="icon-btn"
               onClick={() => setSettingsOpen(true)}
               aria-label="Settings"
-              whileHover={{ rotate: 30 }}
-              whileTap={{ scale: 0.92 }}
+              whileHover={{ rotate: -8 }}
+              whileTap={{ y: 3 }}
             >
               <IconSettings />
             </motion.button>
@@ -531,12 +535,12 @@ export default function App() {
                     </div>
                   )}
                   {demo.running ? (
-                    <motion.button type="button" className="btn-quiet small" onClick={stopDemo} whileTap={{ scale: 0.97 }}>
+                    <motion.button type="button" className="btn-quiet key-big small" onClick={stopDemo}>
                       <IconStop />
                       <span>Stop</span>
                     </motion.button>
                   ) : (
-                    <motion.button type="button" className="btn-quiet small" onClick={playDemo} whileTap={{ scale: 0.97 }}>
+                    <motion.button type="button" className="btn-quiet key-big small" onClick={playDemo}>
                       <IconPlay />
                       <span>Play again</span>
                     </motion.button>
@@ -556,6 +560,7 @@ export default function App() {
                 exit={{ opacity: 0, y: -12 }}
                 transition={SNAP}
               >
+                <span className="tape" aria-hidden="true" />
                 {notice}
               </motion.p>
             )}
@@ -591,6 +596,8 @@ export default function App() {
               onTone={setReplyTone}
               onSpeak={speak}
               onShowBig={(text, tone, key) => setFlip({ text, tone, key })}
+              spoken={spoken}
+              progress={progress}
             />
           </aside>
 
@@ -603,6 +610,8 @@ export default function App() {
                 layoutKey={flip.key}
                 note={flip.note}
                 speaking={phase === "speaking"}
+                saying={phase === "speaking" && spoken?.key === flip.key}
+                progress={progress}
                 onReadAloud={async () => {
                   if (phase === "speaking") return;
                   player.prime();
