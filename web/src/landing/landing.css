@@ -1084,7 +1084,8 @@ h3 {
   font: 800 16.5px/1 var(--sticker);
   cursor: pointer;
   box-shadow: 0 4px 0 var(--st-ink);
-  transition: transform 90ms cubic-bezier(0.3, 0.7, 0.4, 1.4), box-shadow 90ms ease-out, background-color 120ms;
+  /* Fill and text colour swap together, never faded, so the label is readable mid-press. */
+  transition: transform 90ms cubic-bezier(0.3, 0.7, 0.4, 1.4), box-shadow 90ms ease-out;
 }
 
 .reading-pick button:active,
