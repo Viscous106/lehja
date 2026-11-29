@@ -34,6 +34,10 @@ class Settings:
     max_live_sessions: int
     max_session_minutes: int
     sessions_per_hour_per_ip: int
+    tone_model: str = "gemini-3.5-flash-lite"
+    tone_threshold: float = 0.6
+    stt_language: str = "hi-IN"
+    voices: tuple = ()  # ((tone, language), speaker) pairs overriding the TTS defaults
 
     @property
     def has_stt_key(self) -> bool:
@@ -74,6 +78,24 @@ class Settings:
         }
 
 
+def _float(name: str, default: float) -> float:
+    try:
+        return float(os.environ.get(name, "").strip() or default)
+    except ValueError:
+        return default
+
+
+def _voices() -> tuple:
+    """LEHJA_VOICE_<WARM|NEUTRAL|URGENT>_<EN|HI> overrides, e.g. LEHJA_VOICE_WARM_EN."""
+    found = []
+    for tone in ("warm", "neutral", "urgent"):
+        for short, lang in (("EN", "en-IN"), ("HI", "hi-IN")):
+            v = _str(f"LEHJA_VOICE_{tone.upper()}_{short}")
+            if v:
+                found.append(((tone, lang), v))
+    return tuple(found)
+
+
 def load_settings() -> Settings:
     mode = _str("LEHJA_MODE", "auto").lower()
     if mode not in {"auto", "live", "demo"}:
@@ -87,4 +109,8 @@ def load_settings() -> Settings:
         max_live_sessions=_int("LEHJA_MAX_LIVE_SESSIONS", 2),
         max_session_minutes=_int("LEHJA_MAX_SESSION_MINUTES", 10),
         sessions_per_hour_per_ip=_int("LEHJA_SESSIONS_PER_HOUR_PER_IP", 10),
+        tone_model=_str("LEHJA_TONE_MODEL", "gemini-3.5-flash-lite"),
+        tone_threshold=min(max(_float("LEHJA_TONE_THRESHOLD", 0.6), 0.0), 1.0),
+        stt_language=_str("LEHJA_STT_LANGUAGE", "hi-IN"),
+        voices=_voices(),
     )
