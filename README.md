@@ -11,11 +11,15 @@ the voice sounded from what the speaker most likely meant:
 - "Sounds flat / Means sarcastic" (nice words, flat voice)
 - "Tone unclear" when Lehja is not sure. It does not guess.
 
-You reply by typing (or dictating). Lehja speaks your reply aloud in the tone
-you pick: warm, plain or urgent.
+You reply by typing, or by dictating with Wispr Flow. Lehja speaks your reply
+aloud in the tone you pick (warm, plain or urgent), or shows it big on screen
+for the other person to read.
 
 Built for the Scaler x Wispr Flow "India Runs on Voice" hackathon, theme
 "Everyday access for all".
+
+**Try it:** https://lehja.onrender.com (free plan: if nobody has visited for a while, the
+first load takes about a minute to wake up).
 
 ## Run it
 
@@ -25,11 +29,13 @@ cd lehja
 docker compose up
 ```
 
-Open http://localhost:8000.
+Open http://localhost:8000 for the landing page, or http://localhost:8000/app/
+for the app itself.
 
 No keys or `.env` file are needed. Without keys Lehja starts in demo mode: the
-banner says the speech key is not set, and **Play demo conversation** plays a
-sample conversation through the same messages the live pipeline sends.
+app says "Demo mode", and **Play the demo** plays a sample conversation through
+the same messages the live pipeline sends. **Start listening** explains that
+the speech key is not set.
 
 To go live, copy `.env.example` to `.env`, add your keys and restart:
 
@@ -56,7 +62,7 @@ docker compose up --build -d
 curl localhost:8000/api/status  # expect "mode":"live","stt":"live","tone":"live","tts":"live"
 ```
 
-1. **Live captions and tone, in the browser.** Open http://localhost:8000, press Listen, speak
+1. **Live captions and tone, in the browser.** Open http://localhost:8000/app/, press Start listening, speak
    Hindi, English or Hinglish. Captions appear about a second after you stop; a tone tag
    follows within about 2 s. The first ~30 s of a voice show how it sounded only: Lehja is
    still learning your normal volume and pitch.
@@ -76,7 +82,7 @@ Run the tests (no keys needed, about 20 s): `cd api && pytest -q`.
 
 Browsers only give a page the microphone on `https://` or `http://localhost`.
 Opening Lehja by LAN address (`http://192.168.x.x:8000`) shows the demo but
-**Listen** will say it needs https. To try it on a phone, use the hosted link
+**Start listening** will say it needs https. To try it on a phone, use the hosted link
 or put the server behind an https tunnel.
 
 ## Host it
@@ -96,12 +102,13 @@ in `render.yaml`.
 
 | Part | State |
 | --- | --- |
-| Docker boot with no keys, demo replay, caption and tone UI, reply flip screen, settings | Working |
-| Server: live captions (Sarvam realtime relay, retries, demo fallback) | Built, tested with fakes; needs a live-key check |
-| Server: tone engine (voice cues + Gemini + gate) | Built, tested with fakes; threshold not tuned yet |
-| Server: spoken replies (Bulbul, `/api/speak`) | Built, tested with fakes; voice choices not checked by ear |
-| Tone eval harness (`eval/`) | Built; waiting for our 50 recorded clips |
-| Browser mic capture, reply playback, screen wake lock | Working; tested in Chrome with fake speech providers, needs a real-phone check |
+| Docker boot with no keys, demo replay, caption and tone UI, reply big screen, settings | Working |
+| Live captions (Sarvam realtime relay, retries, demo fallback) | Working with real keys: Hindi, English and Hinglish lines final about a second after they are spoken |
+| Tone engine (voice cues + Gemini + gate) | Working with real keys: tag about 1.5 to 2.5 s after the caption (up to about 5 s on the free hosted plan). On 8 test lines the right tag 13 times out of 16, never a confidently wrong one (the rest show "Tone unclear") |
+| Spoken replies (Bulbul, `/api/speak`) | Working with real keys: audio ready in under 1.5 s |
+| Browser mic capture, reply playback, screen wake lock | Working in Chrome on desktop and at phone sizes; real-phone test pending |
+| Hosted link (Render, `render.yaml`) | Live at https://lehja.onrender.com |
+| Tone eval harness (`eval/`) | Built; the threshold is still the starting value until our recorded clips are in |
 
 ## Architecture
 
@@ -149,19 +156,24 @@ GET  /healthz     GET /api/status     GET /stats (counts and timings only, never
 ### Tone tag design
 
 The tag follows what deaf and hard-of-hearing users asked for in caption
-research: captions stay plain and legible, one tag per line attached to it,
-the meaning is always written as a word (colour is never the only signal),
-colours come from the colour-blind-safe Okabe-Ito palette, no animation,
-emoji off by default, tags can be turned off, and you tap a tag to see why.
+research: captions stay plain and legible and never move once shown, one tag
+per line attached to it, and the meaning is always written as a word, so the
+sticker colour and face are never the only signal. Tap a tag to see why. In
+settings you can make text bigger, turn tags or emoji off, always show the
+reasons, switch to dark paper, or turn motion down to plain fades.
 
 ## Repo layout
 
 ```
 docker-compose.yml   one service on port 8000
 .env.example         every variable, placeholder values
+render.yaml          the hosted link (same Docker image)
 api/                 FastAPI server, Dockerfile (builds web/ too), tests
 api/fixtures/replay  demo conversation (demo.json) and optional audio
-web/                 React + Vite app (the same build is served by Docker)
+web/                 React + Vite: landing page at /, the app at /app/
+eval/                tone eval: record clips, score them, pick the threshold
+scripts/             smoke test against a running server, list reply voices
+docs/architecture/   HLD and LLD diagrams
 ```
 
 ## Develop
