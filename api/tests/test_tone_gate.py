@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -167,3 +168,25 @@ def test_job_runs_at_most_two_model_calls_at_once():
 
     run(go())
     assert m.calls == 6 and m.peak == 2
+
+
+def test_nan_from_the_model_is_rejected_not_sent():
+    with pytest.raises(ValidationError):
+        IntentProbs(caring=float("nan"))
+    p = IntentProbs.model_construct(caring=float("nan"), neutral=0.5)  # bypasses validation
+    m = decide(inp(), ModelOut.model_construct(surface="loud", intent_probs=p, why=""))
+    assert m["state"] == "cues_only"
+
+
+def test_waiting_for_a_slot_counts_toward_the_deadline():
+    async def two():
+        job = ToneJob(FakeModel(out("loud", caring=1.0), delay=0.3), max_concurrent=1, timeout_s=0.4)
+        t0 = asyncio.get_running_loop().time()
+        a, b = await asyncio.gather(job.run(inp()), job.run(inp()))
+        return a, b, asyncio.get_running_loop().time() - t0
+
+    a, b, took = run(two())
+    # The second job waits 0.3 s for the slot, then would need 0.3 s more: past its 0.4 s deadline.
+    assert {a["state"], b["state"]} == {"chip", "cues_only"}
+    assert took < 0.55
+
