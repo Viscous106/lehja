@@ -4,7 +4,9 @@ import { Composer, type SpeakPhase } from "./components/Composer";
 import { Conversation } from "./components/Conversation";
 import { IconPlay, IconSettings, IconStop } from "./components/Icons";
 import { FlipScreen, ReactionConsent, SettingsSheet } from "./components/Overlays";
-import { CameraPill } from "./components/CameraPill";
+import { REPLIES } from "./lib/gesture";
+import { useGesture } from "./lib/useGesture";
+import { CameraPill, GestureHold } from "./components/CameraPill";
 import { useReaction } from "./lib/useReaction";
 import { usePrefs, useMedia } from "./lib/prefs";
 import { EASE, SNAP, useVoiceLevel, type LevelMode } from "./lib/motion";
@@ -67,11 +69,20 @@ export default function App() {
   const [spoken, setSpoken] = useState<{ key: string; text: string } | null>(null);
   const [flip, setFlip] = useState<Flip | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [consentOpen, setConsentOpen] = useState(false);
+  const [consentFor, setConsentFor] = useState<"face" | "hands" | null>(null);
   const [, tick] = useState(0);
   // Reaction check (camera). Off until the user turns it on; everything stays in this tab.
   const react = useReaction({ notify: setNotice, share: prefs.reactShare, suggest: prefs.reactSuggest });
   const watchReaction = react.watch;
+  const speakingNow = useRef(false);
+  const gesture = useGesture({
+    notify: setNotice,
+    onGesture: (g) => {
+      // One spoken reply at a time: a hold that completes while Lehja is talking is dropped.
+      if (speakingNow.current) return;
+      void sayReply(REPLIES[g].text, REPLIES[g].tone, false);
+    },
+  });
 
   const socket = useRef<LehjaSocket | null>(null);
   const run = useRef(0);
@@ -384,20 +395,25 @@ export default function App() {
     );
   };
 
-  const speak = async () => {
-    const text = reply.trim();
-    if (!text) return;
-    const tone = replyTone;
+  /** Shows a reply from the reader and says it aloud. */
+  const sayReply = async (text: string, tone: ReplyTone, fromTap = true) => {
     const key = `u${Date.now()}`;
-    player.prime(); // inside the tap, before any await
+    if (fromTap) player.prime(); // inside the tap, before any await. A hand shape is not a tap: the toggle primed it.
     setItems((xs) => [...xs, { kind: "reply", key, text, tone, at: Date.now(), mine: true }]);
     setLastSaid({ text, tone, key });
-    setReply("");
     react.dismissSuggestion();
     const note = await runSpeech(key, text, tone);
     if (note) setFlip({ text, tone, key, note });
   };
 
+  const speak = async () => {
+    const text = reply.trim();
+    if (!text) return;
+    setReply("");
+    await sayReply(text, replyTone);
+  };
+
+  speakingNow.current = phase === "speaking";
   const camAvailable = typeof navigator !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
   const toggleReaction = () => {
     if (react.phase !== "off") {
@@ -405,16 +421,39 @@ export default function App() {
       return;
     }
     if (!prefs.reactConsent) {
-      setConsentOpen(true);
+      setConsentFor("face");
       return;
     }
     void react.start();
   };
+  const toggleGesture = () => {
+    if (gesture.phase !== "off") {
+      gesture.stop();
+      return;
+    }
+    player.prime(); // a hand shape is not a tap, so allow sound now, inside this one
+    if (!prefs.gestureConsent) {
+      setConsentFor("hands");
+      return;
+    }
+    void gesture.start();
+  };
   // Runs inside the click on "Allow the camera": browsers only open the camera after a tap.
   const allowCamera = () => {
-    setPrefs({ reactConsent: true });
-    setConsentOpen(false);
-    void react.start();
+    const kind = consentFor;
+    setConsentFor(null);
+    if (kind === "hands") {
+      player.prime();
+      setPrefs({ gestureConsent: true });
+      void gesture.start();
+    } else {
+      setPrefs({ reactConsent: true });
+      void react.start();
+    }
+  };
+  const stopCamera = () => {
+    react.stop();
+    gesture.stop();
   };
   const exportReaction = () => {
     const url = URL.createObjectURL(new Blob([react.exportJson()], { type: "application/json" }));
@@ -523,7 +562,7 @@ export default function App() {
                 </motion.span>
               </AnimatePresence>
             </motion.span>
-            <CameraPill phase={react.phase} progress={react.progress} faceInView={react.faceInView} video={react.video} onStop={react.stop} />
+            <CameraPill phase={react.phase} progress={react.progress} faceInView={react.faceInView} hands={gesture.phase} video={react.video ?? gesture.video} onStop={stopCamera} />
             <motion.button
               type="button"
               className="icon-btn"
@@ -692,10 +731,12 @@ export default function App() {
                       }
                     : undefined
                 }
+                gesture={camAvailable ? { phase: gesture.phase, onToggle: toggleGesture } : undefined}
               />
             )}
           </AnimatePresence>
-          <AnimatePresence>{consentOpen && <ReactionConsent key="consent" onAllow={allowCamera} onCancel={() => setConsentOpen(false)} />}</AnimatePresence>
+          <AnimatePresence>{consentFor && <ReactionConsent key="consent" kind={consentFor} onAllow={allowCamera} onCancel={() => setConsentFor(null)} />}</AnimatePresence>
+          {gesture.holding && <GestureHold gesture={gesture.holding.gesture} progress={gesture.holding.progress} />}
         </div>
       </LayoutGroup>
     </MotionConfig>

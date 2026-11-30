@@ -1,5 +1,7 @@
 import { useEffect, useRef } from "react";
+import type { GesturePhase } from "../lib/useGesture";
 import type { ReactionPhase } from "../lib/useReaction";
+import { REPLIES, type Gesture } from "../lib/gesture";
 
 interface Props {
   phase: ReactionPhase;
@@ -7,12 +9,14 @@ interface Props {
   progress: number;
   /** False when no face has been in view for a few seconds. */
   faceInView: boolean;
+  /** Gesture replies share the same camera. */
+  hands: GesturePhase;
   video: HTMLVideoElement | null;
   onStop: () => void;
 }
 
 /** Always visible while the camera is on. Shows a small mirrored preview and turns the camera off in one tap. */
-export function CameraPill({ phase, progress, faceInView, video, onStop }: Props) {
+export function CameraPill({ phase, progress, faceInView, hands, video, onStop }: Props) {
   const box = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     const el = box.current;
@@ -24,19 +28,25 @@ export function CameraPill({ phase, progress, faceInView, video, onStop }: Props
     };
   }, [video]);
 
-  if (phase === "off") return null;
+  if (phase === "off" && hands === "off") return null;
+  const faceOn = phase !== "off";
   const word =
-    phase === "starting"
+    phase === "starting" || (!faceOn && hands === "starting")
       ? "Camera starting"
-      : !faceInView
-        ? "Can't see your face"
-        : phase === "calibrating"
-          ? `Learning your face ${Math.round(progress * 100)}%`
-          : "Camera on";
+      : !faceOn
+        ? "Gestures on"
+        : !faceInView
+          ? "Can't see your face"
+          : phase === "calibrating"
+            ? `Learning your face ${Math.round(progress * 100)}%`
+            : hands === "on"
+              ? "Face and hands on"
+              : "Camera on";
+  const ready = faceOn ? phase === "on" && faceInView : hands === "on";
   return (
     <button
       type="button"
-      className={`cam-pill ${phase === "on" && faceInView ? "is-on" : "is-wait"}`}
+      className={`cam-pill ${ready ? "is-on" : "is-wait"}`}
       onClick={onStop}
       aria-label={`${word}. Tap to turn the camera off.`}
     >
@@ -48,5 +58,20 @@ export function CameraPill({ phase, progress, faceInView, video, onStop }: Props
         off
       </span>
     </button>
+  );
+}
+
+/** Shown while a hand shape is being held: what it will say, and how long to keep holding. */
+export function GestureHold({ gesture, progress }: { gesture: Gesture; progress: number }) {
+  const r = REPLIES[gesture];
+  return (
+    <div className="gesture-hold" role="status">
+      <span>
+        {r.look}: keep holding to say “{r.text}”
+      </span>
+      <span className="gesture-bar" aria-hidden="true">
+        <span style={{ width: `${Math.round(progress * 100)}%` }} />
+      </span>
+    </div>
   );
 }

@@ -877,3 +877,30 @@ input[type="range"] { width: 100%; accent-color: var(--text); }
 .consent-note { font-family: var(--font-note); font-size: 1rem; color: var(--muted); }
 .consent-actions { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
 .consent-actions > * { flex: 1 1 140px; }
+
+/* ---------- gesture replies ---------- */
+.gesture-list { margin: 0; padding: 0 0 4px 38px; display: grid; gap: 2px; font-size: 0.9375rem; color: var(--muted); }
+.gesture-list b { color: var(--st-ink); }
+/* While a hand shape is held: what it will say, and a bar that fills. */
+.gesture-hold {
+  position: fixed;
+  z-index: 30;
+  left: 50%;
+  bottom: calc(112px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  display: grid;
+  gap: 6px;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  padding: 10px 14px;
+  border: 2.5px solid var(--st-ink);
+  border-radius: 10px;
+  background: var(--marigold-2);
+  color: var(--st-ink);
+  box-shadow: 4px 4px 0 var(--st-shadow);
+  font-size: 1rem;
+  font-weight: 700;
+}
+.gesture-bar { display: block; height: 8px; overflow: hidden; border: 2px solid var(--st-ink); border-radius: 6px; background: var(--st-paper); }
+.gesture-bar > span { display: block; height: 100%; background: var(--st-ink); transition: width 0.12s linear; }
+.is-calm .gesture-bar > span { transition: none; }
