@@ -11,9 +11,28 @@ export interface Prefs {
   dark: boolean;
   reasons: boolean;
   calm: boolean;
+  /** Reaction check (camera): the user has read and accepted what it does. */
+  reactConsent: boolean;
+  /** Offer a reply tone from the face. */
+  reactSuggest: boolean;
+  /** Share anonymous counts (labels only) with the server. */
+  reactShare: boolean;
+  /** Show the reaction under each line. */
+  reactShow: boolean;
 }
 
-const DEFAULTS: Prefs = { size: 1, tone: true, emoji: false, dark: false, reasons: false, calm: false };
+const DEFAULTS: Prefs = {
+  size: 1,
+  tone: true,
+  emoji: false,
+  dark: false,
+  reasons: false,
+  calm: false,
+  reactConsent: false,
+  reactSuggest: true,
+  reactShare: false,
+  reactShow: true,
+};
 const KEY = "lehja.prefs.v2";
 
 function read(): Prefs {
