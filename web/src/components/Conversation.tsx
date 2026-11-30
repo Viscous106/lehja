@@ -5,6 +5,7 @@ import type { Prefs } from "../lib/prefs";
 import { ToneChip, TonePending } from "./ToneChip";
 import { Face, REPLY_MOOD } from "./Faces";
 import { STAMP } from "./feel";
+import type { Seen } from "../lib/useReaction";
 
 interface Props {
   items: Item[];
@@ -16,7 +17,11 @@ interface Props {
   onReplay: (key: string) => void;
   busy: boolean;
   empty: React.ReactNode;
+  /** Reaction check: how the reader looked at each line (by caption id). Absent when it is off. */
+  seen?: Record<number, Seen>;
 }
+
+const SEEN_WORD = { smiled: "you smiled", frowned: "you frowned", surprised: "you looked surprised", mixed: "mixed look" } as const;
 
 // The zoom between a reply card and its big screen. A plain ease, not a spring,
 // so the big screen is gone quickly once closed.
@@ -70,7 +75,7 @@ function PartialWords({ text }: { text: string }) {
   );
 }
 
-export function Conversation({ items, partial, prefs, onShowBig, voiced, onReplay, busy, empty }: Props) {
+export function Conversation({ items, partial, prefs, onShowBig, voiced, onReplay, busy, empty, seen }: Props) {
   const end = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
@@ -154,6 +159,11 @@ export function Conversation({ items, partial, prefs, onShowBig, voiced, onRepla
                     ) : (
                       <TonePending at={it.at} />
                     ))}
+                  {prefs.reactShow && seen?.[it.id] && seen[it.id].reaction in SEEN_WORD && seen[it.id].confidence >= 0.5 && (
+                    <p className="seen" title="Your reaction as the camera saw it. A hint only, it can be wrong.">
+                      {SEEN_WORD[seen[it.id].reaction as keyof typeof SEEN_WORD]}
+                    </p>
+                  )}
                 </motion.div>
               </article>
             );

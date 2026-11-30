@@ -38,6 +38,9 @@ class Settings:
     tone_threshold: float = 0.6
     stt_language: str = "hi-IN"
     speaks_per_hour_per_ip: int = 60
+    feedback_per_hour_per_ip: int = 120
+    feedback_per_hour_total: int = 2000  # all readers together, so one noisy client cannot skew /stats
+    trust_proxy: bool = False  # read the real client address from X-Forwarded-For (only behind your own proxy)
     voices: tuple = ()  # ((tone, language), speaker) pairs overriding the TTS defaults
 
     @property
@@ -114,5 +117,8 @@ def load_settings() -> Settings:
         tone_threshold=min(max(_float("LEHJA_TONE_THRESHOLD", 0.6), 0.0), 1.0),
         stt_language=_str("LEHJA_STT_LANGUAGE", "hi-IN"),
         speaks_per_hour_per_ip=_int("LEHJA_SPEAKS_PER_HOUR_PER_IP", 60),
+        feedback_per_hour_per_ip=_int("LEHJA_FEEDBACK_PER_HOUR_PER_IP", 120),
+        feedback_per_hour_total=_int("LEHJA_FEEDBACK_PER_HOUR_TOTAL", 2000),
+        trust_proxy=_str("LEHJA_TRUST_PROXY", "0").lower() in {"1", "true", "yes"},
         voices=_voices(),
     )

@@ -10,11 +10,12 @@ import json
 import logging
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from typing import Any, Literal
 
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 import cues as cues_mod
 from config import Settings, load_settings
@@ -62,6 +63,8 @@ async def lifespan(app: FastAPI):
     app.state.providers = build_providers(settings)
     app.state.audio = AudioStore()
     app.state.speak_limiter = IpLimiter(settings.speaks_per_hour_per_ip)
+    app.state.feedback_limiter = IpLimiter(settings.feedback_per_hour_per_ip)
+    app.state.feedback_total = IpLimiter(settings.feedback_per_hour_total)
     app.state.session_limit_s = settings.max_session_minutes * 60
     if app.state.providers.stt_factory is not None:
         # librosa compiles on first use (seconds). Do it now, not during the first sentence.
@@ -114,7 +117,7 @@ async def speak(req: SpeakRequest, request: Request):
     tts = app.state.providers.tts
     if tts is None:
         return JSONResponse({"error": "key_not_set", "message": KEY_NOT_SET["tts"]}, status_code=503)
-    ip = request.client.host if request.client else "unknown"
+    ip = client_ip(request)
     if not app.state.speak_limiter.allow(ip):
         return JSONResponse({"error": "rate_limited",
                              "message": "Too many spoken replies from this network. Try again later."},
@@ -127,6 +130,60 @@ async def speak(req: SpeakRequest, request: Request):
         return JSONResponse({"error": exc.code, "message": exc.message}, status_code=502)
     key = app.state.audio.put(audio, mime)
     return {"audio_url": f"/api/audio/{key}"}
+
+
+def client_ip(request: Request) -> str:
+    """The caller's address, used only for rate limits. With LEHJA_TRUST_PROXY=1 the first
+    X-Forwarded-For entry is used. Note that the Docker image already starts uvicorn with
+    --forwarded-allow-ips='*', which applies the same header to request.client, so a client can
+    pick its own address either way: per-IP limits are a courtesy, and the total caps and the
+    bounded IpLimiter are what protect the server."""
+    if settings.trust_proxy:
+        fwd = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+        if fwd:
+            return fwd
+    return request.client.host if request.client else "unknown"
+
+
+class ReactionEvent(BaseModel):
+    """One reader reaction to one tag, as a label. No text, no image, no time."""
+
+    model_config = {"extra": "forbid"}
+    state: Literal["chip", "unclear", "cues_only"]
+    intent: Literal["caring", "sarcastic", "teasing", "angry", "worried", "neutral"] | None = None
+    reaction: Literal["smiled", "frowned", "surprised", "mixed", "no_change"]
+
+
+class FeedbackRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+    # Checked one by one in the handler, so one bad event does not throw away the good ones.
+    events: list[Any] = Field(min_length=1, max_length=50)
+
+
+@app.post("/api/feedback")
+async def feedback(req: FeedbackRequest, request: Request):
+    """Anonymous reaction counts from readers who turned on the reaction check and chose to share.
+    Only the counts are kept, in memory, and shown in /stats. Nothing about who sent them."""
+    ip = client_ip(request)
+    # Total first: when everyone together is over the cap, no per-address entry is created.
+    if not app.state.feedback_total.allow("all") or not app.state.feedback_limiter.allow(ip):
+        return JSONResponse({"error": "rate_limited", "message": "Too much feedback from this network. Try again later."},
+                            status_code=429)
+    good: list[ReactionEvent] = []
+    for raw in req.events:
+        try:
+            good.append(ReactionEvent.model_validate(raw))
+        except ValidationError:
+            pass  # nothing from a refused event is kept, not even its fields
+    if not good:
+        return JSONResponse({"error": "no_valid_events", "message": "None of these events are valid reaction labels."},
+                            status_code=422)
+    for e in good:
+        # Only a chip tag has an intent; keep the key space small and fixed.
+        intent = e.intent if e.state == "chip" else None
+        key = f"{e.state}|{intent or '-'}|{e.reaction}"
+        hub.stats.reactions[key] = hub.stats.reactions.get(key, 0) + 1
+    return {"accepted": len(good), "rejected": len(req.events) - len(good)}
 
 
 @app.get("/api/audio/{key}")

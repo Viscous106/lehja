@@ -7,6 +7,9 @@ import react from "@vitejs/plugin-react";
 // app always talks to its own origin (same as in Docker).
 export default defineConfig({
   plugins: [react()],
+  // The camera feature loads MediaPipe on demand. Pre-bundling it keeps the dev server
+  // from reloading the page the first time someone turns the camera on.
+  optimizeDeps: { include: ["@mediapipe/tasks-vision"] },
   build: {
     rolldownOptions: {
       input: { main: "index.html", app: "app/index.html" },

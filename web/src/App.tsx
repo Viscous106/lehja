@@ -3,7 +3,9 @@ import { AnimatePresence, LayoutGroup, MotionConfig, motion, useMotionValueEvent
 import { Composer, type SpeakPhase } from "./components/Composer";
 import { Conversation } from "./components/Conversation";
 import { IconPlay, IconSettings, IconStop } from "./components/Icons";
-import { FlipScreen, SettingsSheet } from "./components/Overlays";
+import { FlipScreen, ReactionConsent, SettingsSheet } from "./components/Overlays";
+import { CameraPill } from "./components/CameraPill";
+import { useReaction } from "./lib/useReaction";
 import { usePrefs, useMedia } from "./lib/prefs";
 import { EASE, SNAP, useVoiceLevel, type LevelMode } from "./lib/motion";
 import { Face, type Mood } from "./components/Faces";
@@ -65,7 +67,11 @@ export default function App() {
   const [spoken, setSpoken] = useState<{ key: string; text: string } | null>(null);
   const [flip, setFlip] = useState<Flip | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [consentOpen, setConsentOpen] = useState(false);
   const [, tick] = useState(0);
+  // Reaction check (camera). Off until the user turns it on; everything stays in this tab.
+  const react = useReaction({ notify: setNotice, share: prefs.reactShare, suggest: prefs.reactSuggest });
+  const watchReaction = react.watch;
 
   const socket = useRef<LehjaSocket | null>(null);
   const run = useRef(0);
@@ -132,6 +138,7 @@ export default function App() {
         partialRef.current = "";
         setPartial("");
         setVoiceUntil(Date.now() + 500);
+        react.forget(m.id); // ids restart on a new connection: never show an old line's label
         setItems((xs) => [
           ...xs,
           { kind: "caption", key: `c${run.current}-${m.id}`, id: m.id, text: m.text, at: Date.now(), fromPartial },
@@ -141,10 +148,13 @@ export default function App() {
       case "tone":
         // Tone arrives after its caption; attach it to the right line by id.
         setItems((xs) => xs.map((x) => (x.kind === "caption" && x.id === m.id ? { ...x, tone: m } : x)));
+        // The next two seconds of the reader's face are their reaction to this line and tag.
+        watchReaction(m.id, { state: m.state, intent: m.state === "chip" ? (m.intent ?? null) : null });
         break;
       case "demo":
         if (m.event === "start") {
           run.current += 1;
+          react.forget();
           setItems([]);
           setPartial("");
           if (keepNotice.current) keepNotice.current = false;
@@ -182,7 +192,7 @@ export default function App() {
         setNotice(m.message);
         break;
     }
-  }, [stopMic, player]);
+  }, [stopMic, player, watchReaction]);
 
   const onSockState = useCallback(
     (st: SocketState) => {
@@ -383,8 +393,36 @@ export default function App() {
     setItems((xs) => [...xs, { kind: "reply", key, text, tone, at: Date.now(), mine: true }]);
     setLastSaid({ text, tone, key });
     setReply("");
+    react.dismissSuggestion();
     const note = await runSpeech(key, text, tone);
     if (note) setFlip({ text, tone, key, note });
+  };
+
+  const camAvailable = typeof navigator !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
+  const toggleReaction = () => {
+    if (react.phase !== "off") {
+      react.stop();
+      return;
+    }
+    if (!prefs.reactConsent) {
+      setConsentOpen(true);
+      return;
+    }
+    void react.start();
+  };
+  // Runs inside the click on "Allow the camera": browsers only open the camera after a tap.
+  const allowCamera = () => {
+    setPrefs({ reactConsent: true });
+    setConsentOpen(false);
+    void react.start();
+  };
+  const exportReaction = () => {
+    const url = URL.createObjectURL(new Blob([react.exportJson()], { type: "application/json" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "lehja-reaction-counts.json";
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const isDemo = status?.mode !== "live";
@@ -485,6 +523,7 @@ export default function App() {
                 </motion.span>
               </AnimatePresence>
             </motion.span>
+            <CameraPill phase={react.phase} progress={react.progress} faceInView={react.faceInView} video={react.video} onStop={react.stop} />
             <motion.button
               type="button"
               className="icon-btn"
@@ -576,6 +615,7 @@ export default function App() {
               onReplay={replay}
               busy={phase === "speaking"}
               empty={empty}
+              seen={react.seen}
             />
           </main>
 
@@ -598,6 +638,12 @@ export default function App() {
               onShowBig={(text, tone, key) => setFlip({ text, tone, key })}
               spoken={spoken}
               progress={progress}
+              suggestion={react.suggestion}
+              onUseSuggestion={(tone) => {
+                setReplyTone(tone);
+                react.dismissSuggestion();
+              }}
+              onDismissSuggestion={react.dismissSuggestion}
             />
           </aside>
 
@@ -625,9 +671,31 @@ export default function App() {
           </AnimatePresence>
           <AnimatePresence>
             {settingsOpen && (
-              <SettingsSheet key="settings" prefs={prefs} wide={wide} set={setPrefs} onClose={() => setSettingsOpen(false)} />
+              <SettingsSheet
+                key="settings"
+                prefs={prefs}
+                wide={wide}
+                set={setPrefs}
+                onClose={() => setSettingsOpen(false)}
+                reaction={
+                  camAvailable
+                    ? {
+                        phase: react.phase,
+                        progress: react.progress,
+                        total: react.total,
+                        onToggle: toggleReaction,
+                        onExport: exportReaction,
+                        onClear: () => {
+                          react.clearData();
+                          setNotice("Your reaction counts were deleted from this device.");
+                        },
+                      }
+                    : undefined
+                }
+              />
             )}
           </AnimatePresence>
+          <AnimatePresence>{consentOpen && <ReactionConsent key="consent" onAllow={allowCamera} onCancel={() => setConsentOpen(false)} />}</AnimatePresence>
         </div>
       </LayoutGroup>
     </MotionConfig>
