@@ -108,6 +108,7 @@ in `render.yaml`.
 | Spoken replies (Bulbul, `/api/speak`) | Working with real keys: audio ready in under 1.5 s |
 | Browser mic capture, reply playback, screen wake lock | Working in Chrome on desktop and at phone sizes; real-phone test pending |
 | Hosted link (Render, `render.yaml`) | Live at https://lehja.onrender.com |
+| Gesture replies (camera, experimental, off by default) | Built; logic and UI tested with simulated hands, needs a test with a real hand and camera |
 | Reaction check (camera, experimental, off by default) | Built; logic and UI tested with simulated faces, needs a test with a real face and camera |
 | Tone eval harness (`eval/`) | Built; the threshold is still the starting value until our recorded clips are in |
 
@@ -228,12 +229,27 @@ checked before redistributing it.
 `window.__lehjaFakeFace = (ms) => blendshapes` to feed made-up faces (the hook is removed
 from production builds). `npm test` covers the reaction logic.
 
+## Gesture replies (experimental)
+
+Off by default. In Settings, "Gesture replies" watches the front camera for four hand
+shapes and says a ready reply when you hold one for about a second: thumbs up says "Yes",
+thumbs down says "No", open palm says "Please wait", a finger pointing up says "Please say
+that again". This is a shortcut for typing, not sign language.
+
+It uses MediaPipe's Gesture Recognizer on the device (`web/src/lib/hands.ts`); the video is
+never saved or sent. The hold time, the "hand must go away before the next reply" rule and a
+2.5 second cooldown keep a stray hand from speaking by accident (`web/src/lib/gesture.ts`).
+It shares one camera with the reaction check (`web/src/lib/camera.ts`). The model is fetched
+from Google's storage the first time (about 8 MB), or put it at
+`web/public/models/gesture_recognizer.task`. In development,
+`window.__lehjaFakeHand = (ms) => ({name, score})` feeds made-up hands.
+
 ## Privacy
 
 Lehja does not store audio or captions. While listening is on, audio goes to
 Sarvam for captions and sentence audio goes to Google Gemini for tone. Logs
 hold durations only. Tell the people around you that Lehja is listening. The optional
-camera reaction check keeps video on your device (see above).
+camera reaction check and gesture replies keep video on your device (see above).
 
 ## Licence
 
