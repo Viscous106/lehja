@@ -18,6 +18,9 @@ class Stats:
     live_sessions_total: int = 0
     rejected_live: int = 0
     tone_ms: deque = field(default_factory=lambda: deque(maxlen=200))
+    # Reaction check feedback: counts of "tag state|intent|reaction" shared by readers who opted in.
+    # Counts only: no text, no audio, no images, no per-person data.
+    reactions: dict = field(default_factory=dict)
 
     def snapshot(self, active: int, live_active: int) -> dict:
         tone = sorted(self.tone_ms)
@@ -36,6 +39,7 @@ class Stats:
             "rejected_live": self.rejected_live,
             "tone_ms_p50": pct(0.5),
             "tone_ms_p95": pct(0.95),
+            "reactions": dict(sorted(self.reactions.items())),
         }
 
 
