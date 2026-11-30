@@ -12,7 +12,8 @@ those readers can follow a line in the language they know best. Captions always 
 
 ## Goals
 
-- A setting, "Sign language (ISL) · beta", off by default. When on, a slim sticker avatar signs the
+- A setting, "Sign language (ISL) · beta", **on by default** (changed on 30 Nov, at your request;
+  Settings still turns it off and the choice is remembered). A slim sticker avatar signs the
   newest caption line.
 - Looks like the rest of the app (Sticker Adda): cream paper, ink border, hard shadow, hand-drawn face.
 - Works in demo mode with no keys, and live.
@@ -85,7 +86,7 @@ The right panel is left exactly as it was, so the orb, the state word and the re
   list of signs and the words left out. No DOM, so it can be tested with `npm test`.
 - `web/src/components/SignAvatar.tsx`: draws the avatar from a pose (port of the approved mockup),
   plays the queue, shows the sign keys and the Signed / Not signed lines.
-- `web/src/lib/prefs.ts` + the settings sheet in `Overlays.tsx`: one new switch, `sign`, off by default.
+- `web/src/lib/prefs.ts` + the settings sheet in `Overlays.tsx`: one new switch, `sign`, on by default.
 - `App.tsx`: pass the newest caption and its tone; beside the captions from 1200 px wide.
   `Composer.tsx`: the shorter window above the reply bar (phone) or the listening card (narrow desktop).
 - Tests: word list and sign extraction on the demo lines, plus the queue ("newest line wins").

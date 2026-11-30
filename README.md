@@ -15,9 +15,9 @@ You reply by typing, or by dictating with Wispr Flow. Lehja speaks your reply
 aloud in the tone you pick (warm, plain or urgent), or shows it big on screen
 for the other person to read.
 
-For readers who sign, an optional **sign language avatar (beta)** can sign a short list of
-common words beside the captions. It is off by default and its poses have not been checked by
-an ISL signer yet; see [Sign language (beta)](#sign-language-beta).
+For readers who sign, a **sign language avatar (beta)** signs a short list of common words
+beside the captions. It is on by default (Settings turns it off) and its poses have not been
+checked by an ISL signer yet; see [Sign language (beta)](#sign-language-beta).
 
 Built for the Scaler x Wispr Flow "India Runs on Voice" hackathon, theme
 "Everyday access for all".
@@ -114,7 +114,7 @@ in `render.yaml`.
 | Hosted link (Render, `render.yaml`) | Live at https://lehja.onrender.com |
 | Gesture replies (camera, experimental, off by default) | Built; logic and UI tested with simulated hands, needs a test with a real hand and camera |
 | Reaction check (camera, experimental, off by default) | Built; logic and UI tested with simulated faces, needs a test with a real face and camera |
-| Sign language avatar (beta, off by default) | Built; signs a short word list, poses not yet checked by an ISL signer |
+| Sign language avatar (beta, on by default) | Built; signs a short word list, poses not yet checked by an ISL signer |
 | Tone eval harness (`eval/`) | Built; the threshold is still the starting value until our recorded clips are in |
 
 ## Architecture
@@ -258,8 +258,8 @@ from Google's storage the first time (about 8 MB), or put it at
 
 ## Sign language (beta)
 
-Off by default. In Settings, "Sign language (ISL) · beta" shows a practice avatar that signs
-the newest caption. On screens 1200 px wide or more it sits beside the captions, level with the
+On by default. It shows a practice avatar that signs the newest caption; Settings, "Sign
+language (ISL) · beta", turns it off, and a saved choice is remembered on that device. On screens 1200 px wide or more it sits beside the captions, level with the
 listening card. On phones a shorter version sits just above the reply bar, and on narrower
 desktops just above the listening card. Captions always stay on.
 
