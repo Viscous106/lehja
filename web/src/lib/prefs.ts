@@ -19,6 +19,8 @@ export interface Prefs {
   reactShare: boolean;
   /** Show the reaction under each line. */
   reactShow: boolean;
+  /** Gesture replies (camera): the user has read and accepted what they do. */
+  gestureConsent: boolean;
 }
 
 const DEFAULTS: Prefs = {
@@ -32,6 +34,7 @@ const DEFAULTS: Prefs = {
   reactSuggest: true,
   reactShare: false,
   reactShow: true,
+  gestureConsent: false,
 };
 const KEY = "lehja.prefs.v2";
 

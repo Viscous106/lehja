@@ -6,7 +6,9 @@ import { EASE, SNAP, SOFT } from "../lib/motion";
 import { IconClose, IconSpeak } from "./Icons";
 import { Face, REPLY_MOOD } from "./Faces";
 import { SPIN, useWordIndex, wordWeights, type Progress } from "./feel";
+import type { GesturePhase } from "../lib/useGesture";
 import type { ReactionPhase } from "../lib/useReaction";
+import { REPLIES } from "../lib/gesture";
 
 const SAID = { warm: "said warmly", neutral: "said plainly", urgent: "said urgently" } as const;
 
@@ -141,9 +143,11 @@ interface SettingsProps {
   onClose: () => void;
   /** Reaction check controls. Left out where the camera is not available. */
   reaction?: ReactionPanel;
+  /** Gesture reply controls. Left out where the camera is not available. */
+  gesture?: GesturePanel;
 }
 
-export function SettingsSheet({ prefs, wide, set, onClose, reaction }: SettingsProps) {
+export function SettingsSheet({ prefs, wide, set, onClose, reaction, gesture }: SettingsProps) {
   const first = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLElement>(null);
   useDialog(box, onClose);
@@ -281,6 +285,33 @@ export function SettingsSheet({ prefs, wide, set, onClose, reaction }: SettingsP
           </div>
         )}
 
+        {gesture && (
+          <div className="group" aria-labelledby="gesture-h">
+            <div className="group-row stack">
+              <span className="row-label" id="gesture-h">
+                Gesture replies <span className="beta">experimental</span>
+              </span>
+              <span className="row-hint">
+                Hold a hand shape up to the camera and Lehja says a ready reply, so you do not have to type. This is not sign language: it is{" "}
+                {Object.values(REPLIES).length} simple shortcuts. The video stays on this device.
+              </span>
+            </div>
+            <Switch
+              label="Gesture replies"
+              hint={gesture.phase === "off" ? "Off" : gesture.phase === "starting" ? "Starting the camera…" : "On. Hold a shape for about a second"}
+              on={gesture.phase !== "off"}
+              flip={gesture.onToggle}
+            />
+            <ul className="gesture-list">
+              {Object.values(REPLIES).map((r) => (
+                <li key={r.text}>
+                  <b>{r.look}</b> says “{r.text}”
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         <p className="sheet-note">
           <span className="scribble">kuch save nahi hota.</span> Lehja never saves audio or captions. While listening, speech goes to Sarvam for captions and to Google Gemini for tone.
         </p>
@@ -289,6 +320,11 @@ export function SettingsSheet({ prefs, wide, set, onClose, reaction }: SettingsP
   );
 }
 
+
+export interface GesturePanel {
+  phase: GesturePhase;
+  onToggle: () => void;
+}
 
 export interface ReactionPanel {
   phase: ReactionPhase;
@@ -300,7 +336,7 @@ export interface ReactionPanel {
 }
 
 /** Asked once, before the camera is ever opened. Plain words about what it does. */
-export function ReactionConsent({ onAllow, onCancel }: { onAllow: () => void; onCancel: () => void }) {
+export function ReactionConsent({ kind = "face", onAllow, onCancel }: { kind?: "face" | "hands"; onAllow: () => void; onCancel: () => void }) {
   const box = useRef<HTMLElement>(null);
   const first = useRef<HTMLButtonElement>(null);
   useDialog(box, onCancel);
@@ -320,14 +356,25 @@ export function ReactionConsent({ onAllow, onCancel }: { onAllow: () => void; on
         transition={SOFT}
       >
         <h2 id="consent-title">Turn on the camera?</h2>
-        <ul className="consent-list">
-          <li>While you read, Lehja watches your face for a smile, a frown or surprise.</li>
-          <li>It uses that to suggest a tone for your reply. You decide.</li>
-          <li>The video stays on this device. It is never saved, uploaded or shown to anyone.</li>
-          <li>Turning it on downloads the face model from Google, and Google's MediaPipe library sends Google usage statistics such as load times. Never video or images.</li>
-          <li>Only counts such as “smiled at a caring tag” are kept, and sent only if you allow it.</li>
-          <li>It can be wrong. A face does not always show a feeling, and signing uses the face for grammar.</li>
-        </ul>
+        {kind === "hands" ? (
+          <ul className="consent-list">
+            <li>Lehja watches for four hand shapes: thumbs up, thumbs down, open palm and a finger pointing up.</li>
+            <li>Hold one for about a second and Lehja says a ready reply out loud: “Yes”, “No”, “Please wait” or “Please say that again”.</li>
+            <li>The video stays on this device. It is never saved, uploaded or shown to anyone.</li>
+            <li>Turning it on downloads the hand model from Google, and Google's MediaPipe library sends Google usage statistics such as load times. Never video or images.</li>
+            <li>It can misread a hand. Replies are only the four short ones, and each one appears on screen as it is said.</li>
+            <li>This is not sign language. It is a shortcut for typing.</li>
+          </ul>
+        ) : (
+          <ul className="consent-list">
+            <li>While you read, Lehja watches your face for a smile, a frown or surprise.</li>
+            <li>It uses that to suggest a tone for your reply. You decide.</li>
+            <li>The video stays on this device. It is never saved, uploaded or shown to anyone.</li>
+            <li>Turning it on downloads the face model from Google, and Google's MediaPipe library sends Google usage statistics such as load times. Never video or images.</li>
+            <li>Only counts such as “smiled at a caring tag” are kept, and sent only if you allow it.</li>
+            <li>It can be wrong. A face does not always show a feeling, and signing uses the face for grammar.</li>
+          </ul>
+        )}
         <p className="consent-note">You can turn it off any time from the camera badge at the top.</p>
         <div className="consent-actions">
           <button type="button" className="btn-quiet key-big" ref={first} onClick={onCancel}>
