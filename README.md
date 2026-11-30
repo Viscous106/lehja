@@ -108,6 +108,7 @@ in `render.yaml`.
 | Spoken replies (Bulbul, `/api/speak`) | Working with real keys: audio ready in under 1.5 s |
 | Browser mic capture, reply playback, screen wake lock | Working in Chrome on desktop and at phone sizes; real-phone test pending |
 | Hosted link (Render, `render.yaml`) | Live at https://lehja.onrender.com |
+| Reaction check (camera, experimental, off by default) | Built; logic and UI tested with simulated faces, needs a test with a real face and camera |
 | Tone eval harness (`eval/`) | Built; the threshold is still the starting value until our recorded clips are in |
 
 ## Architecture
@@ -150,6 +151,8 @@ server -> client  {"t":"demo","event":"start|scene|reply|audio|end|stopped",...}
 server -> client  {"t":"error","code":"key_not_set|busy|rate_limited|...","message":"..."}
 POST /api/speak   {"text":"...","tone":"warm|neutral|urgent"} -> {"audio_url":"/api/audio/<id>"} or an error with a message
 GET  /api/audio/<id>   the spoken reply (kept in memory for a few minutes, never on disk)
+POST /api/feedback     {"events":[{"state":"chip","intent":"caring","reaction":"smiled"}]} (up to 50) -> {"accepted":n,"rejected":m}; invalid events are skipped, 422 only if none are valid
+                       anonymous reaction counts from readers who opted in; labels only, no text or images
 GET  /healthz     GET /api/status     GET /stats (counts and timings only, never content)
 ```
 
@@ -189,11 +192,48 @@ uvicorn main:app --reload --port 8000
 cd web && npm ci && npm run dev
 ```
 
+## Reaction check (experimental)
+
+Off by default. In Settings, "Camera reaction check" opens the front camera while you
+read. In your browser, MediaPipe Face Landmarker turns each camera frame into 52
+face-movement scores. Lehja learns your resting face for about 2 seconds, then for the
+2 seconds after each tone tag appears it notes whether you **smiled**, **frowned**, looked
+**surprised** or showed no change. It uses that two ways:
+
+* **Reply tone suggestion.** "You smiled at that line. Reply warmly?" One tap uses it,
+  one dismisses it. It never changes your reply on its own.
+* **Model feedback.** Counts of (tag, reaction), for example "smiled at a caring tag", show
+  which tags are met with a frown. They are a weak hint, not a label: people frown at
+  caring nagging too. `GET /stats` shows the shared counts; Settings can download or delete
+  the ones on your device.
+
+What it is not: emotion reading. Faces do not reliably show feelings, and for people who
+sign the face also carries grammar, so Lehja says "you smiled", never "you are happy".
+
+**Privacy.** The video never leaves the phone: no frame is drawn, recorded or uploaded, and
+turning the camera off (or the badge at the top) releases it. Only labels and counts are
+kept, and they are sent to the server (`POST /api/feedback`, anonymous, rate-limited) only if
+"Share anonymous counts" is on. The first time, a plain-language screen asks for consent.
+Under India's DPDP Act a face is personal data, so keep this off for any demo where you
+have not asked the person.
+
+**Files.** The WebAssembly runtime is copied from `node_modules` into the build
+(`web/scripts/copy-mediapipe.mjs`) so it is served from this site. The face model
+(`face_landmarker.task`) is looked for at `/models/face_landmarker.task` and otherwise
+downloaded by the browser from Google's MediaPipe storage the first time the camera is
+turned on; to serve it yourself, put the file in `web/public/models/`. Its licence should be
+checked before redistributing it.
+
+**Testing without a camera.** In `npm run dev`, a page can set
+`window.__lehjaFakeFace = (ms) => blendshapes` to feed made-up faces (the hook is removed
+from production builds). `npm test` covers the reaction logic.
+
 ## Privacy
 
 Lehja does not store audio or captions. While listening is on, audio goes to
 Sarvam for captions and sentence audio goes to Google Gemini for tone. Logs
-hold durations only. Tell the people around you that Lehja is listening.
+hold durations only. Tell the people around you that Lehja is listening. The optional
+camera reaction check keeps video on your device (see above).
 
 ## Licence
 
