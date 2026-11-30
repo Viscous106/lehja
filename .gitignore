@@ -20,3 +20,4 @@ eval/labels.csv
 web/public/mediapipe/
 # Optional self-hosted face model for the reaction check
 web/public/models/face_landmarker.task
+web/public/models/gesture_recognizer.task
