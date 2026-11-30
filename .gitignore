@@ -15,3 +15,8 @@ web/android/.gradle/
 # Recorded voices of real people: keep out of git unless everyone agreed to publish them
 eval/clips/
 eval/labels.csv
+
+# MediaPipe WebAssembly, copied from node_modules at build time (see web/scripts/copy-mediapipe.mjs)
+web/public/mediapipe/
+# Optional self-hosted face model for the reaction check
+web/public/models/face_landmarker.task
