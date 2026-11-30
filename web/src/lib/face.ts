@@ -1,4 +1,5 @@
-// Camera and face tracking for the reaction check. Everything runs in this browser tab.
+// Camera and face tracking for the reaction check. Frames are read in this browser tab and never
+// leave it; the model file itself comes from Google (see below).
 //
 // Privacy by construction:
 //  - frames go from the camera straight into the MediaPipe model; they are never
@@ -149,6 +150,12 @@ export async function startFace(
   };
 
   signal?.addEventListener("abort", release);
+  if (signal?.aborted) {
+    // Turned off while the browser was still asking for the camera: an abort that already
+    // happened never fires its listener, so close the camera here before loading the model.
+    release();
+    throw fail("failed");
+  }
   try {
     await video.play();
     const lm = await loadLandmarker().catch(() => {

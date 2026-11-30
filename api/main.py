@@ -133,9 +133,11 @@ async def speak(req: SpeakRequest, request: Request):
 
 
 def client_ip(request: Request) -> str:
-    """The caller's address. Behind a reverse proxy every request comes from the proxy, so with
-    LEHJA_TRUST_PROXY=1 the first X-Forwarded-For entry is used instead. Off by default: anyone can
-    send that header when there is no proxy in front."""
+    """The caller's address, used only for rate limits. With LEHJA_TRUST_PROXY=1 the first
+    X-Forwarded-For entry is used. Note that the Docker image already starts uvicorn with
+    --forwarded-allow-ips='*', which applies the same header to request.client, so a client can
+    pick its own address either way: per-IP limits are a courtesy, and the total caps and the
+    bounded IpLimiter are what protect the server."""
     if settings.trust_proxy:
         fwd = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
         if fwd:
@@ -163,7 +165,8 @@ async def feedback(req: FeedbackRequest, request: Request):
     """Anonymous reaction counts from readers who turned on the reaction check and chose to share.
     Only the counts are kept, in memory, and shown in /stats. Nothing about who sent them."""
     ip = client_ip(request)
-    if not app.state.feedback_limiter.allow(ip) or not app.state.feedback_total.allow("all"):
+    # Total first: when everyone together is over the cap, no per-address entry is created.
+    if not app.state.feedback_total.allow("all") or not app.state.feedback_limiter.allow(ip):
         return JSONResponse({"error": "rate_limited", "message": "Too much feedback from this network. Try again later."},
                             status_code=429)
     good: list[ReactionEvent] = []
