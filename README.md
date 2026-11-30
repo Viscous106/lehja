@@ -15,6 +15,10 @@ You reply by typing, or by dictating with Wispr Flow. Lehja speaks your reply
 aloud in the tone you pick (warm, plain or urgent), or shows it big on screen
 for the other person to read.
 
+For readers who sign, an optional **sign language avatar (beta)** can sign a short list of
+common words beside the captions. It is off by default and its poses have not been checked by
+an ISL signer yet; see [Sign language (beta)](#sign-language-beta).
+
 Built for the Scaler x Wispr Flow "India Runs on Voice" hackathon, theme
 "Everyday access for all".
 
@@ -127,6 +131,10 @@ Editable board: [open in Excalidraw](https://excalidraw.com/#json=Exiv52PF0XjRdS
 The source file is [`docs/architecture/lehja-architecture.excalidraw`](docs/architecture/lehja-architecture.excalidraw)
 (open it at excalidraw.com with File > Open). SVG versions sit next to the PNGs.
 
+The diagrams were drawn before the camera features and the sign language avatar. Those run
+only in the browser and add nothing to the server or the message contract, so the server side
+of the diagrams is still accurate; the frontend parts diagram (LLD-3) does not list them.
+
 ## How it works
 
 ```
@@ -179,6 +187,7 @@ web/                 React + Vite: landing page at /, the app at /app/
 eval/                tone eval: record clips, score them, pick the threshold
 scripts/             smoke test against a running server, list reply voices
 docs/architecture/   HLD and LLD diagrams
+docs/superpowers/    design notes and implementation plans (the sign language avatar's are here)
 ```
 
 ## Develop
@@ -192,6 +201,8 @@ uvicorn main:app --reload --port 8000
 
 # web (proxies /ws and /api to :8000)
 cd web && npm ci && npm run dev
+npm test              # unit tests, no browser or keys needed
+npm run typecheck
 ```
 
 ## Reaction check (experimental)
@@ -271,7 +282,8 @@ desktops just above the listening card. Captions always stay on.
 Lehja does not store audio or captions. While listening is on, audio goes to
 Sarvam for captions and sentence audio goes to Google Gemini for tone. Logs
 hold durations only. Tell the people around you that Lehja is listening. The optional
-camera reaction check and gesture replies keep video on your device (see above).
+camera reaction check and gesture replies keep video on your device (see above). The sign
+language avatar runs entirely in your browser and sends nothing anywhere.
 
 ## Licence
 

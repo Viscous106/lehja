@@ -1,6 +1,8 @@
 # ISL signing avatar: design
 
-Branch: `ISL`. Status: waiting for approval. Size: a small feature (frontend only, no server change).
+Branch: `ISL`. Status: built and reviewed (30 Nov 2026). Size: a small feature (frontend only, no server change).
+Changes after approval: desktop placement moved from "inside the right panel" to "beside the captions";
+कल / kal is not signed; see "Decided by you" and "My calls" below.
 
 ## Intent and why
 
