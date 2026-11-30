@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, LayoutGroup, MotionConfig, motion, useMotionValueEvent } from "motion/react";
 import { Composer, type SpeakPhase } from "./components/Composer";
 import { Conversation } from "./components/Conversation";
+import { SignWindow, type SignFeed } from "./components/SignAvatar";
 import { IconPlay, IconSettings, IconStop } from "./components/Icons";
 import { FlipScreen, ReactionConsent, SettingsSheet } from "./components/Overlays";
 import { REPLIES } from "./lib/gesture";
@@ -52,6 +53,8 @@ const BLANKS: { mood: Mood; cls: string; x: number; r: number }[] = [
 export default function App() {
   const [prefs, setPrefs] = usePrefs();
   const wide = useMedia("(min-width: 960px)");
+  // Room for the signing window beside the captions without squeezing them.
+  const roomy = useMedia("(min-width: 1200px)");
   const [status, setStatus] = useState<StatusMsg | null>(null);
   const [sock, setSock] = useState<SocketState>("connecting");
   const [items, setItems] = useState<Item[]>([]);
@@ -482,6 +485,13 @@ export default function App() {
             ? { cls: "is-demo", word: "Demo mode" }
             : { cls: "is-ready", word: "Ready" };
   const progress = useCallback(() => player.progress, [player]);
+  // Sign language (beta): the newest caption and its tone. A new caption changes `key`, so signing restarts.
+  const signFeed = useMemo<SignFeed | null>(() => {
+    if (!prefs.sign) return null;
+    const captions = items.filter((x): x is Extract<Item, { kind: "caption" }> => x.kind === "caption");
+    const last = captions[captions.length - 1];
+    return { text: last?.text ?? "", key: last?.key ?? "none", tone: last?.tone, line: captions.length };
+  }, [prefs.sign, items]);
   const orbState = voiceActive ? "voice" : listening ? "listening" : "idle";
   const stateWord = micStarting
     ? "Asking for the mic…"
@@ -660,6 +670,11 @@ export default function App() {
               empty={empty}
               seen={react.seen}
             />
+            {roomy && signFeed && (
+              <div className="sign-col">
+                <SignWindow feed={signFeed} />
+              </div>
+            )}
           </main>
 
           <aside className="panel">
@@ -687,6 +702,7 @@ export default function App() {
                 react.dismissSuggestion();
               }}
               onDismissSuggestion={react.dismissSuggestion}
+              sign={roomy ? null : signFeed}
             />
           </aside>
 

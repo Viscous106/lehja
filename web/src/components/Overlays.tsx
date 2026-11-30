@@ -214,6 +214,12 @@ export function SettingsSheet({ prefs, wide, set, onClose, reaction, gesture }: 
           <Switch label="Always show the reason" hint="Otherwise tap a tag to see why" on={prefs.reasons} flip={() => set({ reasons: !prefs.reasons })} />
           <Switch label="Emoji on tags" on={prefs.emoji} flip={() => set({ emoji: !prefs.emoji })} />
           <Switch label="Calm motion" hint="Turns off glow, orb and movement" on={prefs.calm} flip={() => set({ calm: !prefs.calm })} />
+          <Switch
+            label="Sign language (ISL) · beta"
+            hint="A practice avatar signs a few common words. Captions always stay on."
+            on={prefs.sign}
+            flip={() => set({ sign: !prefs.sign })}
+          />
         </div>
 
         <div className="group">

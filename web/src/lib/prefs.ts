@@ -21,6 +21,8 @@ export interface Prefs {
   reactShow: boolean;
   /** Gesture replies (camera): the user has read and accepted what they do. */
   gestureConsent: boolean;
+  /** Sign language (ISL, beta): a practice avatar signs a few common words. Off by default. */
+  sign: boolean;
 }
 
 const DEFAULTS: Prefs = {
@@ -35,6 +37,7 @@ const DEFAULTS: Prefs = {
   reactShare: false,
   reactShow: true,
   gestureConsent: false,
+  sign: false,
 };
 const KEY = "lehja.prefs.v2";
 
