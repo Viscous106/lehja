@@ -23,6 +23,10 @@ export function CameraPill({ phase, progress, faceInView, hands, video, onStop }
     if (!el || !video) return;
     video.className = "cam-video";
     el.appendChild(video);
+    // Moving a playing video between parents pauses it (the face check and gestures share one
+    // element, so it is moved when one of them turns off); a paused video gives the trackers no
+    // new frames, so start it again.
+    void video.play().catch(() => {});
     return () => {
       if (video.parentElement === el) el.removeChild(video);
     };

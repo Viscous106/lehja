@@ -82,6 +82,11 @@ export async function startHands(
   };
 
   signal?.addEventListener("abort", release);
+  if (signal?.aborted) {
+    // Turned off while the browser was still asking for the camera (see face.ts).
+    release();
+    throw fail("failed");
+  }
   cam.onLost(() => {
     if (stopped) return;
     release();

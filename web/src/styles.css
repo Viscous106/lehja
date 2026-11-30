@@ -880,7 +880,7 @@ input[type="range"] { width: 100%; accent-color: var(--text); }
 
 /* ---------- gesture replies ---------- */
 .gesture-list { margin: 0; padding: 0 0 4px 38px; display: grid; gap: 2px; font-size: 0.9375rem; color: var(--muted); }
-.gesture-list b { color: var(--st-ink); }
+.gesture-list b { color: var(--text); }
 /* While a hand shape is held: what it will say, and a bar that fills. */
 .gesture-hold {
   position: fixed;

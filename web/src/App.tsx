@@ -78,8 +78,12 @@ export default function App() {
   const gesture = useGesture({
     notify: setNotice,
     onGesture: (g) => {
-      // One spoken reply at a time: a hold that completes while Lehja is talking is dropped.
-      if (speakingNow.current) return;
+      // One voice at a time: a hold that completes while Lehja is talking (a reply or a demo
+      // line) is dropped, and the user is told so instead of the bar filling for nothing.
+      if (speakingNow.current || player.playing) {
+        setNotice("Lehja is still speaking. Hold the hand shape again when it stops.");
+        return;
+      }
       void sayReply(REPLIES[g].text, REPLIES[g].tone, false);
     },
   });
