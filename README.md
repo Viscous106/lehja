@@ -110,6 +110,7 @@ in `render.yaml`.
 | Hosted link (Render, `render.yaml`) | Live at https://lehja.onrender.com |
 | Gesture replies (camera, experimental, off by default) | Built; logic and UI tested with simulated hands, needs a test with a real hand and camera |
 | Reaction check (camera, experimental, off by default) | Built; logic and UI tested with simulated faces, needs a test with a real face and camera |
+| Sign language avatar (beta, off by default) | Built; signs a short word list, poses not yet checked by an ISL signer |
 | Tone eval harness (`eval/`) | Built; the threshold is still the starting value until our recorded clips are in |
 
 ## Architecture
@@ -243,6 +244,27 @@ It shares one camera with the reaction check (`web/src/lib/camera.ts`). The mode
 from Google's storage the first time (about 8 MB), or put it at
 `web/public/models/gesture_recognizer.task`. In development,
 `window.__lehjaFakeHand = (ms) => ({name, score})` feeds made-up hands.
+
+## Sign language (beta)
+
+Off by default. In Settings, "Sign language (ISL) · beta" shows a practice avatar that signs
+the newest caption. On screens 1200 px wide or more it sits beside the captions, level with the
+listening card. On phones a shorter version sits just above the reply bar, and on narrower
+desktops just above the listening card. Captions always stay on.
+
+* **What it does.** It looks each caption word up in a small fixed list (`web/src/lib/signWords.ts`,
+  Hindi, English and Hinglish spellings) and plays the signs it has, in the order the words
+  were spoken. That is signed words, **not ISL grammar**.
+* **What it will not do.** Words it has no sign for are listed under "Not signed", never guessed
+  and never fingerspelled. कल / kal is never signed, because it means both "yesterday" and
+  "tomorrow". A caption can sign at most 12 words; the window says how many were left out.
+* **Not checked by a signer.** The poses (`web/src/lib/sign.ts`) are our own rough approximations.
+  **No ISL signer has checked them.** The window says so every time. Treat it as a demo, and read
+  the caption for the exact words. Before anyone relies on it, a signer should check or replace every pose.
+* **Face.** The avatar's face follows the tone sticker once it arrives (neutral until then, and
+  when the tone is unclear).
+* **Privacy and motion.** Everything runs in the browser: nothing is sent anywhere. Calm motion
+  makes the avatar step between poses with no in-between frames.
 
 ## Privacy
 
