@@ -242,7 +242,7 @@ export function SettingsSheet({ prefs, wide, set, onClose, reaction, gesture }: 
 
 
         {reaction && (
-          <div className="group" aria-labelledby="react-h">
+          <div className="group" role="group" aria-labelledby="react-h">
             <div className="group-row stack">
               <span className="row-label" id="react-h">
                 Reaction check <span className="beta">experimental</span>
@@ -266,7 +266,7 @@ export function SettingsSheet({ prefs, wide, set, onClose, reaction, gesture }: 
               on={reaction.phase !== "off"}
               flip={reaction.onToggle}
             />
-            <Switch label="Suggest a reply tone" hint="You always choose. It only pre-selects" on={prefs.reactSuggest} flip={() => set({ reactSuggest: !prefs.reactSuggest })} />
+            <Switch label="Suggest a reply tone" hint="Only a suggestion: you tap to use it" on={prefs.reactSuggest} flip={() => set({ reactSuggest: !prefs.reactSuggest })} />
             <Switch label="Show my reaction under lines" on={prefs.reactShow} flip={() => set({ reactShow: !prefs.reactShow })} />
             <Switch
               label="Share anonymous counts"
@@ -361,6 +361,7 @@ export function ReactionConsent({ kind = "face", onAllow, onCancel }: { kind?: "
             <li>Lehja watches for four hand shapes: thumbs up, thumbs down, open palm and a finger pointing up.</li>
             <li>Hold one for about a second and Lehja says a ready reply out loud: “Yes”, “No”, “Please wait” or “Please say that again”.</li>
             <li>The video stays on this device. It is never saved, uploaded or shown to anyone.</li>
+            <li>Turning it on downloads the hand model from Google, and Google's MediaPipe library sends Google usage statistics such as load times. Never video or images.</li>
             <li>It can misread a hand. Replies are only the four short ones, and each one appears on screen as it is said.</li>
             <li>This is not sign language. It is a shortcut for typing.</li>
           </ul>
@@ -369,16 +370,17 @@ export function ReactionConsent({ kind = "face", onAllow, onCancel }: { kind?: "
             <li>While you read, Lehja watches your face for a smile, a frown or surprise.</li>
             <li>It uses that to suggest a tone for your reply. You decide.</li>
             <li>The video stays on this device. It is never saved, uploaded or shown to anyone.</li>
+            <li>Turning it on downloads the face model from Google, and Google's MediaPipe library sends Google usage statistics such as load times. Never video or images.</li>
             <li>Only counts such as “smiled at a caring tag” are kept, and sent only if you allow it.</li>
             <li>It can be wrong. A face does not always show a feeling, and signing uses the face for grammar.</li>
           </ul>
         )}
         <p className="consent-note">You can turn it off any time from the camera badge at the top.</p>
         <div className="consent-actions">
-          <button type="button" className="btn-quiet key-big" onClick={onCancel}>
+          <button type="button" className="btn-quiet key-big" ref={first} onClick={onCancel}>
             Not now
           </button>
-          <button type="button" className="btn-primary key-big" ref={first} onClick={onAllow}>
+          <button type="button" className="btn-primary key-big" onClick={onAllow}>
             Allow the camera
           </button>
         </div>

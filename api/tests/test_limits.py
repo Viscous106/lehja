@@ -34,6 +34,18 @@ def test_ip_limiter_is_per_ip_and_rolls_over_an_hour():
     assert lim.allow("a")
 
 
+def test_ip_limiter_memory_is_bounded_against_made_up_addresses():
+    now = [0.0]
+    lim = IpLimiter(5, clock=lambda: now[0], max_ips=3)
+    assert all(lim.allow(f"10.0.0.{i}") for i in range(3))
+    assert not lim.allow("10.0.0.99")  # full: a new address is refused, not stored
+    assert len(lim._hits) == 3
+    assert lim.allow("10.0.0.1")  # addresses already known keep working
+    now[0] = 3601  # an hour later the old entries are swept and newcomers fit again
+    assert lim.allow("10.0.0.99")
+    assert len(lim._hits) == 1
+
+
 def test_spoken_replies_are_rate_limited_per_ip():
     main.hub = SessionHub(2, 10)
     with TestClient(main.app) as client:

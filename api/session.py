@@ -99,13 +99,19 @@ class IpLimiter:
     """Allow at most ``per_hour`` events per IP in any rolling hour. Used for paid calls that are
     not tied to a live session (spoken replies), so a public link cannot be used to burn credit."""
 
-    def __init__(self, per_hour: int, clock=time.monotonic):
-        self.per_hour, self.clock = per_hour, clock
+    def __init__(self, per_hour: int, clock=time.monotonic, max_ips: int = 10_000):
+        self.per_hour, self.clock, self.max_ips = per_hour, clock, max_ips
         self._hits: dict[str, deque] = defaultdict(deque)
 
     def allow(self, ip: str) -> bool:
         now = self.clock()
         _sweep(self._hits, now)
+        if ip not in self._hits and len(self._hits) >= self.max_ips:
+            # Many one-off addresses (or made-up X-Forwarded-For values): sweep now, and refuse
+            # newcomers while the map is still full, so memory stays bounded.
+            _sweep(self._hits, now, every=1)
+            if len(self._hits) >= self.max_ips:
+                return False
         hits = self._hits[ip]
         while hits and now - hits[0] > 3600:
             hits.popleft()
