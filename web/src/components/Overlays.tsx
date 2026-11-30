@@ -6,6 +6,7 @@ import { EASE, SNAP, SOFT } from "../lib/motion";
 import { IconClose, IconSpeak } from "./Icons";
 import { Face, REPLY_MOOD } from "./Faces";
 import { SPIN, useWordIndex, wordWeights, type Progress } from "./feel";
+import type { ReactionPhase } from "../lib/useReaction";
 
 const SAID = { warm: "said warmly", neutral: "said plainly", urgent: "said urgently" } as const;
 
@@ -13,6 +14,10 @@ const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select
 
 /** Modal behaviour: Escape closes, Tab stays inside the dialog, and focus
  *  goes back to whatever opened it when it closes. */
+// Open dialogs, oldest first. Only the top one answers Escape and Tab, so a dialog opened over
+// another (the camera consent over Settings) does not close or steal focus from the one below.
+const dialogStack: object[] = [];
+
 function useDialog(box: React.RefObject<HTMLElement | null>, onClose: () => void) {
   // The parent passes a new onClose on every render. Keep the latest in a ref so the
   // effect below runs once per open; re-running it would hand focus back to the opener
@@ -23,7 +28,10 @@ function useDialog(box: React.RefObject<HTMLElement | null>, onClose: () => void
   }, [onClose]);
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
+    const token = {};
+    dialogStack.push(token);
     const fn = (e: KeyboardEvent) => {
+      if (dialogStack[dialogStack.length - 1] !== token) return;
       if (e.key === "Escape") return close.current();
       if (e.key !== "Tab" || !box.current) return;
       const els = [...box.current.querySelectorAll<HTMLElement>(FOCUSABLE)];
@@ -42,6 +50,8 @@ function useDialog(box: React.RefObject<HTMLElement | null>, onClose: () => void
     window.addEventListener("keydown", fn);
     return () => {
       window.removeEventListener("keydown", fn);
+      const at = dialogStack.indexOf(token);
+      if (at >= 0) dialogStack.splice(at, 1);
       if (opener?.isConnected) opener.focus();
     };
   }, [box]);
@@ -129,9 +139,11 @@ interface SettingsProps {
   wide: boolean;
   set: (p: Partial<Prefs>) => void;
   onClose: () => void;
+  /** Reaction check controls. Left out where the camera is not available. */
+  reaction?: ReactionPanel;
 }
 
-export function SettingsSheet({ prefs, wide, set, onClose }: SettingsProps) {
+export function SettingsSheet({ prefs, wide, set, onClose, reaction }: SettingsProps) {
   const first = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLElement>(null);
   useDialog(box, onClose);
@@ -224,10 +236,107 @@ export function SettingsSheet({ prefs, wide, set, onClose }: SettingsProps) {
           </div>
         </div>
 
+
+        {reaction && (
+          <div className="group" aria-labelledby="react-h">
+            <div className="group-row stack">
+              <span className="row-label" id="react-h">
+                Reaction check <span className="beta">experimental</span>
+              </span>
+              <span className="row-hint">
+                Uses the front camera while you read. Lehja notes if you smiled or frowned at a line, to suggest how your reply should sound and to
+                learn which tags land. The video stays on this device and is never saved or sent.
+              </span>
+            </div>
+            <Switch
+              label="Camera reaction check"
+              hint={
+                reaction.phase === "off"
+                  ? "Off"
+                  : reaction.phase === "starting"
+                    ? "Starting the camera…"
+                    : reaction.phase === "calibrating"
+                      ? `Learning your resting face… ${Math.round(reaction.progress * 100)}%`
+                      : `Watching. ${reaction.total} reaction${reaction.total === 1 ? "" : "s"} noted so far`
+              }
+              on={reaction.phase !== "off"}
+              flip={reaction.onToggle}
+            />
+            <Switch label="Suggest a reply tone" hint="You always choose. It only pre-selects" on={prefs.reactSuggest} flip={() => set({ reactSuggest: !prefs.reactSuggest })} />
+            <Switch label="Show my reaction under lines" on={prefs.reactShow} flip={() => set({ reactShow: !prefs.reactShow })} />
+            <Switch
+              label="Share anonymous counts"
+              hint="Only labels like 'smiled at a caring tag'. No video, no words"
+              on={prefs.reactShare}
+              flip={() => set({ reactShare: !prefs.reactShare })}
+            />
+            <div className="group-row react-actions">
+              <button type="button" className="btn-quiet key-big small" onClick={reaction.onExport} disabled={reaction.total === 0}>
+                Download my counts
+              </button>
+              <button type="button" className="btn-quiet key-big small" onClick={reaction.onClear} disabled={reaction.total === 0}>
+                Delete them
+              </button>
+            </div>
+          </div>
+        )}
+
         <p className="sheet-note">
           <span className="scribble">kuch save nahi hota.</span> Lehja never saves audio or captions. While listening, speech goes to Sarvam for captions and to Google Gemini for tone.
         </p>
       </motion.aside>
+    </motion.div>
+  );
+}
+
+
+export interface ReactionPanel {
+  phase: ReactionPhase;
+  progress: number;
+  total: number;
+  onToggle: () => void;
+  onExport: () => void;
+  onClear: () => void;
+}
+
+/** Asked once, before the camera is ever opened. Plain words about what it does. */
+export function ReactionConsent({ onAllow, onCancel }: { onAllow: () => void; onCancel: () => void }) {
+  const box = useRef<HTMLElement>(null);
+  const first = useRef<HTMLButtonElement>(null);
+  useDialog(box, onCancel);
+  useEffect(() => first.current?.focus(), []);
+  return (
+    <motion.div className="scrim" onClick={onCancel} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
+      <motion.section
+        ref={box}
+        className="consent"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="consent-title"
+        onClick={(e) => e.stopPropagation()}
+        initial={{ opacity: 0, y: 24 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: 24 }}
+        transition={SOFT}
+      >
+        <h2 id="consent-title">Turn on the camera?</h2>
+        <ul className="consent-list">
+          <li>While you read, Lehja watches your face for a smile, a frown or surprise.</li>
+          <li>It uses that to suggest a tone for your reply. You decide.</li>
+          <li>The video stays on this device. It is never saved, uploaded or shown to anyone.</li>
+          <li>Only counts such as “smiled at a caring tag” are kept, and sent only if you allow it.</li>
+          <li>It can be wrong. A face does not always show a feeling, and signing uses the face for grammar.</li>
+        </ul>
+        <p className="consent-note">You can turn it off any time from the camera badge at the top.</p>
+        <div className="consent-actions">
+          <button type="button" className="btn-quiet key-big" onClick={onCancel}>
+            Not now
+          </button>
+          <button type="button" className="btn-primary key-big" ref={first} onClick={onAllow}>
+            Allow the camera
+          </button>
+        </div>
+      </motion.section>
     </motion.div>
   );
 }

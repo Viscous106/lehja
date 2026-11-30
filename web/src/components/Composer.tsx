@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, type MotionValue } from "motion/react";
 import type { ReplyTone } from "../lib/types";
+import type { Suggestion } from "../lib/reaction";
 import { EASE, SOFT } from "../lib/motion";
 import { IconExpand, IconSpeak } from "./Icons";
 import { LevelBars, Orb } from "./Orb";
@@ -36,6 +37,10 @@ interface Props {
   /** The reply being spoken right now, and where its audio is. */
   spoken: { key: string; text: string } | null;
   progress: Progress;
+  /** From the reaction check: a reply tone to offer. The user decides. */
+  suggestion?: Suggestion | null;
+  onUseSuggestion?: (tone: ReplyTone) => void;
+  onDismissSuggestion?: () => void;
 }
 
 const TONES: { id: ReplyTone; label: string; how: string }[] = [
@@ -93,9 +98,44 @@ function useFills(tone: ReplyTone) {
   return { fills, pick };
 }
 
-function ToneKeys({ tone, onPick }: { tone: ReplyTone; onPick: (t: ReplyTone, e: React.MouseEvent<HTMLButtonElement>) => void }) {
+interface SuggestProps {
+  suggestion?: Suggestion | null;
+  onUse?: (tone: ReplyTone) => void;
+  onDismiss?: () => void;
+}
+
+/** "You smiled at that line. Reply warmly?" One tap to accept, one to dismiss. Never applied on its own. */
+function SuggestBar({ suggestion, current, onUse, onDismiss }: SuggestProps & { current: ReplyTone }) {
+  if (!suggestion || !onUse) return null;
+  const label = TONES.find((t) => t.id === suggestion.tone);
+  const already = suggestion.tone === current;
+  return (
+    <p className="suggest" role="status">
+      <span>
+        {suggestion.why} {already ? `Your reply is already set to ${label?.label.toLowerCase()}.` : `Reply ${label?.how}?`}
+      </span>
+      {!already && (
+        <button type="button" className="text-btn" onClick={() => onUse(suggestion.tone)}>
+          Use {label?.label.toLowerCase()}
+        </button>
+      )}
+      <button type="button" className="text-btn" onClick={onDismiss} aria-label="Dismiss the suggestion">
+        Not now
+      </button>
+    </p>
+  );
+}
+
+function ToneKeys({
+  tone,
+  onPick,
+  suggestion,
+  onUse,
+  onDismiss,
+}: { tone: ReplyTone; onPick: (t: ReplyTone, e: React.MouseEvent<HTMLButtonElement>) => void } & SuggestProps) {
   return (
     <div className="tone-pick">
+      <SuggestBar suggestion={suggestion} current={tone} onUse={onUse} onDismiss={onDismiss} />
       <div className="keys" role="radiogroup" aria-label="How your reply should sound">
         {TONES.map((t) => (
           <button
@@ -296,7 +336,7 @@ export function Composer(p: Props) {
               </div>
               {ticket}
               <Field p={p} rows={2} autoFocus />
-              <ToneKeys tone={p.tone} onPick={onPick} />
+              <ToneKeys tone={p.tone} onPick={onPick} suggestion={p.suggestion} onUse={p.onUseSuggestion} onDismiss={p.onDismissSuggestion} />
               <div className="row-end">
                 <button
                   type="button"
@@ -379,7 +419,7 @@ export function Composer(p: Props) {
         </div>
         {ticket}
         <Field p={p} rows={3} />
-        <ToneKeys tone={p.tone} onPick={onPick} />
+        <ToneKeys tone={p.tone} onPick={onPick} suggestion={p.suggestion} onUse={p.onUseSuggestion} onDismiss={p.onDismissSuggestion} />
         <div className="row-end">
           <button
             type="button"
