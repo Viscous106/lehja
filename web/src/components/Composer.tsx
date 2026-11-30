@@ -6,6 +6,7 @@ import { EASE, SOFT } from "../lib/motion";
 import { IconExpand, IconSpeak } from "./Icons";
 import { LevelBars, Orb } from "./Orb";
 import { Face, REPLY_MOOD } from "./Faces";
+import { SignWindow, type SignFeed } from "./SignAvatar";
 import { useCalm, useWordIndex, wordWeights, type Progress } from "./feel";
 
 export interface ListenState {
@@ -41,6 +42,9 @@ interface Props {
   suggestion?: Suggestion | null;
   onUseSuggestion?: (tone: ReplyTone) => void;
   onDismissSuggestion?: () => void;
+  /** Sign language (beta), short layout: on phones above the reply bar, on narrow desktops above the listening card.
+   *  Null or left out when the setting is off, or when the full window sits beside the captions instead. */
+  sign?: SignFeed | null;
 }
 
 const TONES: { id: ReplyTone; label: string; how: string }[] = [
@@ -316,6 +320,7 @@ export function Composer(p: Props) {
     return (
       <motion.div className={`dock ${open ? "is-open" : ""}`} layout transition={SOFT}>
         {!open && ticket}
+        {!open && p.sign && <SignWindow compact feed={p.sign} />}
         <AnimatePresence mode="popLayout" initial={false}>
           {open ? (
             <motion.form
@@ -382,6 +387,7 @@ export function Composer(p: Props) {
   return (
     <div className="panel-inner">
       <section className="card listen-card">
+        {p.sign && <SignWindow compact feed={p.sign} />}
         <div className="listen-top">
           {orbButton(150)}
           <div className="listen-side">

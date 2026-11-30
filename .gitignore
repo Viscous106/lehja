@@ -21,3 +21,6 @@ web/public/mediapipe/
 # Optional self-hosted face model for the reaction check
 web/public/models/face_landmarker.task
 web/public/models/gesture_recognizer.task
+
+# Brainstorm and plan-execution scratch (screenshots, mockups, a Chrome profile)
+.superpowers/
